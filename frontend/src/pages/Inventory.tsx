@@ -6,9 +6,11 @@ import type { LedgerEntry, LedgerType, StockRow } from '../api/types'
 import { Dates, Filters, Heading, Keyword, LedgerTag, ledgerTypes, ListTable, LowStockFilter, number, options, Signed, timestamp, useList } from '../components/common'
 import { ItemSelect, useWarehouses, WarehouseSelect } from '../components/selects'
 import type { DocumentPath } from './Documents'
+import type { ReturnPath } from './Returns'
 
-const sourcePaths: Record<LedgerEntry['refType'], DocumentPath> = {
+const sourcePaths: Record<LedgerEntry['refType'], DocumentPath | ReturnPath> = {
   GOODS_RECEIPT: '/goods-receipts', SHIPMENT: '/shipments', STOCK_TRANSFER: '/stock-transfers', STOCK_ADJUSTMENT: '/stock-adjustments',
+  SALES_RETURN: '/sales-returns', PURCHASE_RETURN: '/purchase-returns',
 }
 
 export function Stocks() {
@@ -32,6 +34,9 @@ export function Stocks() {
         ...warehouseColumns,
         { title: '합계', dataIndex: 'totalQuantity', align: 'right', render: (value: number, row) => value < row.safetyStock
           ? <span className="negative"><WarningOutlined /> {number(value)}</span> : number(value) },
+        { title: '예약', dataIndex: 'reservedQuantity', align: 'right', render: (value?: number) => value === undefined ? '—' : number(value) },
+        { title: '가용', dataIndex: 'availableQuantity', align: 'right', render: (value?: number) => value === undefined ? '—' :
+          value < 0 ? <span className="negative">{number(value)}</span> : number(value) },
         { title: '안전재고', dataIndex: 'safetyStock', align: 'right', render: number },
       ],
     }}>

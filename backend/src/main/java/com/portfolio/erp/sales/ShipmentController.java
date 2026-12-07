@@ -2,7 +2,12 @@ package com.portfolio.erp.sales;
 
 import com.portfolio.erp.common.PageResponse;
 import com.portfolio.erp.sales.dto.ShipmentResponse;
+import com.portfolio.erp.sales.dto.SalesReturnRequest;
+import com.portfolio.erp.sales.dto.SalesReturnResponse;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -13,10 +18,11 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
 
 @RestController
-@RequestMapping("/api/goods-shipments")
+@RequestMapping("/api/shipments")
 @RequiredArgsConstructor
 public class ShipmentController {
     private final ShipmentService service;
+    private final SalesReturnService salesReturnService;
 
     @GetMapping
     public PageResponse<ShipmentResponse> search(
@@ -30,5 +36,13 @@ public class ShipmentController {
     @GetMapping("/{id}")
     public ShipmentResponse get(@PathVariable Long id) {
         return service.get(id);
+    }
+
+    /** 07 §5.1: 반품 등록 (A, W). */
+    @PostMapping("/{id}/returns")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ADMIN','WAREHOUSE')")
+    public SalesReturnResponse createReturn(@PathVariable Long id, @Valid @RequestBody SalesReturnRequest req) {
+        return salesReturnService.create(id, req);
     }
 }

@@ -1,6 +1,14 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { get } from './client'
-import type { Page, StockRow } from './types'
+import type { Item, Page, StockRow } from './types'
+
+export function useAvailableStock(itemIds: (number | undefined)[], enabled: boolean) {
+  const ids = enabled ? [...new Set(itemIds.filter((id): id is number => id !== undefined))] : []
+  const items = useQueries({ queries: ids.map((id) => ({
+    queryKey: ['/items', 'detail', id], queryFn: ({ signal }: { signal: AbortSignal }) => get<Item>(`/items/${id}`, undefined, signal),
+  })) })
+  return new Map(ids.map((id, index) => [id, items[index].data?.availableStock]))
+}
 
 export function useWarehouseStock(warehouseId?: number) {
   return useQuery({

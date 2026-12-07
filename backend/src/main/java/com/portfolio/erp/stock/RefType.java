@@ -10,7 +10,9 @@ public enum RefType {
     GOODS_RECEIPT("goods_receipts", "receipt_no"),
     SHIPMENT("shipments", "shipment_no"),
     STOCK_TRANSFER("stock_transfers", "transfer_no"),
-    STOCK_ADJUSTMENT("stock_adjustments", "adjustment_no");
+    STOCK_ADJUSTMENT("stock_adjustments", "adjustment_no"),
+    SALES_RETURN("sales_returns", "return_no"),
+    PURCHASE_RETURN("purchase_returns", "return_no");
 
     private final String table;
     private final String noColumn;

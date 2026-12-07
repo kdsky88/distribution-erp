@@ -13,6 +13,8 @@ const targets: Record<string, { label: string; path?: string; direct?: boolean }
   SALES_ORDER: { label: '수주', path: '/sales-orders', direct: true },
   GOODS_RECEIPT: { label: '입고 전표', path: '/goods-receipts' },
   SHIPMENT: { label: '출고 전표', path: '/shipments' },
+  SALES_RETURN: { label: '판매 반품', path: '/sales-returns' },
+  PURCHASE_RETURN: { label: '구매 반품', path: '/purchase-returns' },
   STOCK_TRANSFER: { label: '이동 전표', path: '/stock-transfers' },
   STOCK_ADJUSTMENT: { label: '조정 전표', path: '/stock-adjustments' },
 }

@@ -9,11 +9,17 @@ import com.portfolio.erp.partner.PartnerService;
 import com.portfolio.erp.partner.PartnerType;
 import com.portfolio.erp.partner.dto.PartnerRequest;
 import com.portfolio.erp.purchase.GoodsReceiptService;
+import com.portfolio.erp.purchase.PurchaseReturnService;
+import com.portfolio.erp.purchase.dto.GoodsReceiptResponse;
+import com.portfolio.erp.purchase.dto.PurchaseReturnRequest;
 import com.portfolio.erp.purchase.PurchaseOrderService;
 import com.portfolio.erp.purchase.dto.PurchaseOrderRequest;
 import com.portfolio.erp.purchase.dto.PurchaseOrderResponse;
 import com.portfolio.erp.purchase.dto.ReceiptRequest;
 import com.portfolio.erp.sales.SalesOrderService;
+import com.portfolio.erp.sales.SalesReturnService;
+import com.portfolio.erp.sales.dto.SalesReturnRequest;
+import com.portfolio.erp.sales.dto.ShipmentResponse;
 import com.portfolio.erp.sales.ShipmentService;
 import com.portfolio.erp.sales.dto.SalesOrderRequest;
 import com.portfolio.erp.sales.dto.SalesOrderResponse;
@@ -65,6 +71,8 @@ public class DataSeeder implements ApplicationRunner {
     private final StockTransferService transferService;
     private final StockAdjustmentService adjustmentService;
     private final StockService stockService;
+    private final SalesReturnService salesReturnService;
+    private final PurchaseReturnService purchaseReturnService;
 
     private final Map<String, User> users = new HashMap<>();
     private final List<ItemResponse> items = new ArrayList<>();
@@ -129,13 +137,15 @@ public class DataSeeder implements ApplicationRunner {
         });
 
         // 최근 6개월: 매월 품목 그룹(4개씩 순환) 발주→전량 입고(3일), 수주→출고(15일)
+        Map<Integer, GoodsReceiptResponse> monthlyReceipts = new HashMap<>();
+        Map<Integer, ShipmentResponse> monthlyShipments = new HashMap<>();
         for (int m = 5; m >= 0; m--) {
             int base = (m % 3) * 4;
             List<Integer> group = List.of(base, base + 1, base + 2, base + 3);
             Long po = confirmedPo(suppliers.get(m % suppliers.size()), date(m, 3), group, 60);
-            receiveAll(po, main, date(m, 3));
+            monthlyReceipts.put(m, receiveAll(po, main, date(m, 3)));
             Long so = confirmedSo(customers.get(m % customers.size()), date(m, 12), group, 20);
-            shipAll(so, main, date(m, 15));
+            monthlyShipments.put(m, shipAll(so, main, date(m, 15)));
         }
         // 안전재고 미달 데모 품목 (ITM-013~015): 소량만 입고
         receiveAll(confirmedPo(suppliers.get(2), date(4, 8), List.of(12, 13, 14), 5), main, date(4, 9));
@@ -167,6 +177,17 @@ public class DataSeeder implements ApplicationRunner {
         as("sales", () -> salesOrderService.close(closedSo.id()));                                   // CLOSED
         so(customers.get(2), today, List.of(7), 5);                                                   // DRAFT
         as("sales", () -> salesOrderService.cancel(so(customers.get(3), today, List.of(8), 5).id())); // CANCELLED
+
+        // v2 반품 (최근 2개월 내): 판매 반품 2건, 구매 반품 1건 (07 §5.5)
+        ShipmentResponse lastMonthShipment = monthlyShipments.get(1);
+        as("warehouse", () -> salesReturnService.create(lastMonthShipment.id(), new SalesReturnRequest(null, date(1, 20),
+                "고객 단순 변심", List.of(new SalesReturnRequest.Line(lastMonthShipment.lines().get(0).id(), 3)))));
+        ShipmentResponse thisMonthShipment = monthlyShipments.get(0);
+        as("warehouse", () -> salesReturnService.create(thisMonthShipment.id(), new SalesReturnRequest(busan, today,
+                "포장 파손으로 교환 요청", List.of(new SalesReturnRequest.Line(thisMonthShipment.lines().get(1).id(), 2)))));
+        GoodsReceiptResponse lastMonthReceipt = monthlyReceipts.get(1);
+        as("warehouse", () -> purchaseReturnService.create(lastMonthReceipt.id(), new PurchaseReturnRequest(null, date(1, 25),
+                "초기 불량", List.of(new PurchaseReturnRequest.Line(lastMonthReceipt.lines().get(1).id(), 5)))));
 
         // 창고 이동·재고 조정
         as("warehouse", () -> transferService.create(new TransferRequest(main, busan, date(1, 20), "부산 거점 보충",
@@ -203,9 +224,9 @@ public class DataSeeder implements ApplicationRunner {
         return id;
     }
 
-    private void receiveAll(Long poId, Long warehouseId, LocalDate date) {
+    private GoodsReceiptResponse receiveAll(Long poId, Long warehouseId, LocalDate date) {
         PurchaseOrderResponse po = purchaseOrderService.get(poId);
-        as("warehouse", () -> receiptService.receive(poId, new ReceiptRequest(warehouseId, date,
+        return as("warehouse", () -> receiptService.receive(poId, new ReceiptRequest(warehouseId, date,
                 po.lines().stream().map(l -> new ReceiptRequest.Line(l.id(), l.remainingQuantity())).toList())));
     }
 
@@ -221,9 +242,9 @@ public class DataSeeder implements ApplicationRunner {
         return id;
     }
 
-    private void shipAll(Long soId, Long warehouseId, LocalDate date) {
+    private ShipmentResponse shipAll(Long soId, Long warehouseId, LocalDate date) {
         SalesOrderResponse so = salesOrderService.get(soId);
-        as("warehouse", () -> shipmentService.ship(soId, new ShipmentRequest(warehouseId, date,
+        return as("warehouse", () -> shipmentService.ship(soId, new ShipmentRequest(warehouseId, date,
                 so.lines().stream().map(l -> new ShipmentRequest.Line(l.id(), l.remainingQuantity())).toList())));
     }
 

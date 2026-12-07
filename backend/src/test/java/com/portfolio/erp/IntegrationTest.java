@@ -64,6 +64,7 @@ public abstract class IntegrationTest {
                   purchase_orders, purchase_order_lines, goods_receipts, goods_receipt_lines,
                   sales_orders, sales_order_lines, shipments, shipment_lines,
                   stock_transfers, stock_transfer_lines, stock_adjustments, stock_adjustment_lines,
+                  sales_returns, sales_return_lines, purchase_returns, purchase_return_lines,
                   document_sequences RESTART IDENTITY CASCADE""");
         for (String[] u : new String[][]{{"admin", "ADMIN"}, {"purchase", "PURCHASE"}, {"sales", "SALES"}, {"warehouse", "WAREHOUSE"}}) {
             jdbc.update("INSERT INTO users (username, password_hash, name, role) VALUES (?, ?, ?, ?)", u[0], HASH, u[0], u[1]);
@@ -79,7 +80,10 @@ public abstract class IntegrationTest {
                   ('Z', '단종품', 'EA', 500, 700, 0, false)""");
     }
 
-    /** 02-process §9 불변식: 재고 = Σ 이력, 재고 ≥ 0, balance_after = 누적합, 0 ≤ 처리완료 ≤ 주문수량. */
+    /**
+     * 02-process §9 불변식: 재고 = Σ 이력, 재고 ≥ 0, balance_after = 누적합, 0 ≤ 처리완료 ≤ 주문수량.
+     * 07 §2.6: (4) 0 ≤ 반품수량 ≤ 처리수량, (5) 조정이 없는 시나리오에서 가용재고 ≥ 0.
+     */
     @AfterEach
     protected void assertStockInvariants() {
         assertThat(jdbc.queryForObject("""
@@ -96,6 +100,19 @@ public abstract class IntegrationTest {
                 SELECT (SELECT count(*) FROM purchase_order_lines WHERE received_quantity NOT BETWEEN 0 AND quantity)
                      + (SELECT count(*) FROM sales_order_lines WHERE shipped_quantity NOT BETWEEN 0 AND quantity)""",
                 Long.class)).as("0 ≤ 처리완료 ≤ 주문수량").isZero();
+        assertThat(jdbc.queryForObject("""
+                SELECT (SELECT count(*) FROM shipment_lines WHERE returned_quantity NOT BETWEEN 0 AND quantity)
+                     + (SELECT count(*) FROM goods_receipt_lines WHERE returned_quantity NOT BETWEEN 0 AND quantity)""",
+                Long.class)).as("0 ≤ 반품수량 ≤ 처리수량").isZero();
+        if (jdbc.queryForObject("SELECT count(*) FROM stock_adjustments", Long.class) == 0) {
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM items i
+                    WHERE COALESCE((SELECT SUM(quantity) FROM stocks WHERE item_id = i.id), 0)
+                        - COALESCE((SELECT SUM(l.quantity - l.shipped_quantity) FROM sales_order_lines l
+                                    JOIN sales_orders o ON o.id = l.sales_order_id
+                                    WHERE l.item_id = i.id AND o.status IN ('CONFIRMED', 'PARTIAL')), 0) < 0""",
+                    Long.class)).as("가용재고 ≥ 0 (조정 없음)").isZero();
+        }
     }
 
     // ---------- HTTP helpers ----------
@@ -191,6 +208,10 @@ public abstract class IntegrationTest {
         List<Integer> q = jdbc.queryForList("SELECT quantity FROM stocks WHERE item_id = ? AND warehouse_id = ?",
                 Integer.class, itemId, warehouseId);
         return q.isEmpty() ? 0 : q.get(0);
+    }
+
+    protected int available(long itemId) throws Exception {
+        return json(get("admin", "/api/items/" + itemId)).get("availableStock").asInt();
     }
 
     protected String orderStatus(String path) throws Exception {

@@ -32,6 +32,14 @@ public interface StockRepository extends JpaRepository<Stock, Long> {
     @Query("select s.item.id, sum(s.quantity) from Stock s where s.item.id in :itemIds group by s.item.id")
     List<Object[]> sumByItem(Collection<Long> itemIds);
 
+    /** ADR-19: 예약수량 = Σ(수량 − 출고수량), CONFIRMED·PARTIAL 수주 라인. 수주 엔티티에 의존하지 않으려고 네이티브. */
+    @Query(value = """
+            SELECT sol.item_id, SUM(sol.quantity - sol.shipped_quantity)
+            FROM sales_order_lines sol JOIN sales_orders so ON so.id = sol.sales_order_id
+            WHERE so.status IN ('CONFIRMED', 'PARTIAL') AND sol.item_id IN (:itemIds)
+            GROUP BY sol.item_id""", nativeQuery = true)
+    List<Object[]> reservedByItem(Collection<Long> itemIds);
+
     @Query("select s from Stock s join fetch s.warehouse where s.item.id in :itemIds order by s.warehouse.id")
     List<Stock> findWithWarehouseByItemIds(Collection<Long> itemIds);
 

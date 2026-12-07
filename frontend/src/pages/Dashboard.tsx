@@ -45,8 +45,8 @@ function Overview({ summary }: { summary: DashboardSummary }) {
                 <YAxis width={84} axisLine={false} tickLine={false} fontSize={12} tickFormatter={number} />
                 <Tooltip formatter={(value) => typeof value === 'number' ? money(value) : '—'} />
                 <Legend />
-                <Bar dataKey="purchaseAmount" name="매입" fill="#315dd0" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="salesAmount" name="매출" fill="#149782" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="purchaseAmount" name="매입(순)" fill="#315dd0" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="salesAmount" name="매출(순)" fill="#149782" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />}

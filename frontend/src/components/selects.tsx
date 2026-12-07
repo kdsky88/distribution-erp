@@ -65,10 +65,10 @@ export function useWarehouses(active?: boolean, enabled = true) {
   return useQuery({ queryKey: ['/warehouses', 'lookup', active], queryFn: ({ signal }) => get<Warehouse[]>('/warehouses', { active }, signal), enabled })
 }
 
-export function WarehouseSelect({ value, onChange, exclude, active = true, ...props }: SelectProps<Warehouse> & { active?: boolean }) {
-  const warehouses = useWarehouses(active || undefined, !props.disabled)
+export function WarehouseSelect({ value, onChange, exclude, retain, active = true, ...props }: SelectProps<Warehouse> & { active?: boolean; retain?: number }) {
+  const warehouses = useWarehouses(active && retain === undefined ? true : undefined, !props.disabled)
   return <Select<number> {...props} value={value} placeholder="창고 선택" aria-label="창고 선택" className="lookup" showSearch optionFilterProp="label"
     loading={warehouses.isFetching}
-    options={warehouses.data?.map((row) => ({ value: row.id, label: row.name, disabled: exclude?.includes(row.id) }))}
+    options={warehouses.data?.filter((row) => !active || row.active || row.id === retain).map((row) => ({ value: row.id, label: row.name, disabled: exclude?.includes(row.id) }))}
     onChange={(next) => onChange?.(next, warehouses.data?.find((row) => row.id === next))} />
 }

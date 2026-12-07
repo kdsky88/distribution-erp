@@ -36,3 +36,38 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Start full stack
+        run: docker compose up -d --build
+      - name: Wait for backend login
+        run: |
+          timeout 180s bash -c '
+            until curl --silent --fail --output /dev/null --max-time 5 \
+              -H "Content-Type: application/json" \
+              --data "{\"username\":\"admin\",\"password\":\"admin1234\"}" \
+              http://localhost:8080/api/auth/login; do
+              sleep 3
+            done
+          '
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npx playwright test
+        working-directory: frontend
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: frontend/playwright-report/
+          if-no-files-found: ignore

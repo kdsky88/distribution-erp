@@ -51,7 +51,9 @@ class ConcurrencyTest extends IntegrationTest {
 
     @Test
     void shipmentRace_stock10_tenThreadsTakingThree_onlyThreeSucceed() throws Exception {
+        // v2: 수주 10건×3을 확정하려면 가용 30이 필요 → 부산에 20을 두고, 경합 대상인 메인창고는 10
         stockIn(ITEM_X, MAIN, 10);
+        stockIn(ITEM_X, BUSAN, 20);
         List<Long> orders = new ArrayList<>(), lines = new ArrayList<>();
         for (int i = 0; i < 10; i++) {
             long so = confirmedSo(ITEM_X, 3);
@@ -109,5 +111,44 @@ class ConcurrencyTest extends IntegrationTest {
         System.out.printf("[concurrency] numbering: %d creates -> %d distinct numbers (%s .. %s)%n",
                 n, numbers.size(), ((TreeSet<String>) numbers).first(), ((TreeSet<String>) numbers).last());
         assertThat(numbers).isEqualTo(expected); // 중복·결번 없음
+    }
+
+    @Test
+    void concurrentConfirms_stock10_fiveOrdersOfThree_onlyThreeConfirmed() throws Exception {
+        stockIn(ITEM_X, MAIN, 10);
+        List<Long> orders = new ArrayList<>();
+        for (int i = 0; i < 5; i++) orders.add(createSo(CUSTOMER_B, List.of(line(ITEM_X, 3, 1500))));
+
+        List<MockHttpServletResponse> rs = runConcurrently(5, i -> () -> call("sales", HttpMethod.POST,
+                "/api/sales-orders/" + orders.get(i) + "/confirm", null).andReturn().getResponse());
+
+        long ok = count(rs, 200, null), rejected = count(rs, 400, "INSUFFICIENT_STOCK");
+        int available = available(ITEM_X);
+        System.out.printf("[concurrency] concurrent confirms: success=%d, rejected=%d, available=%d%n", ok, rejected, available);
+        assertThat(ok).isEqualTo(3);
+        assertThat(rejected).isEqualTo(2);
+        assertThat(available).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentSalesReturnsOnSameShipment_neverExceedShippedQuantity() throws Exception {
+        stockIn(ITEM_X, MAIN, 10);
+        long so = confirmedSo(ITEM_X, 10);
+        com.fasterxml.jackson.databind.JsonNode shipment = json(ship(so, MAIN, 10));
+        long shipmentId = shipment.get("id").asLong(), lineId = shipment.get("lines").get(0).get("id").asLong();
+
+        // 스레드마다 반품일을 달리해 채번 행 직렬화를 배제 → 출고 전표 행 잠금만 검증
+        List<MockHttpServletResponse> rs = runConcurrently(5, i -> () -> call("warehouse", HttpMethod.POST,
+                "/api/shipments/" + shipmentId + "/returns", Map.of("returnDate", TODAY.minusDays(i).toString(), "reason", "r",
+                        "lines", List.of(Map.of("shipmentLineId", lineId, "quantity", 4)))).andReturn().getResponse());
+
+        long ok = count(rs, 201, null), rejected = count(rs, 400, "VALIDATION_ERROR");
+        int returned = jdbc.queryForObject("SELECT returned_quantity FROM shipment_lines WHERE id = ?", Integer.class, lineId);
+        System.out.printf("[concurrency] same-shipment returns: success=%d, rejected=%d, returned=%d/10, stock=%d%n",
+                ok, rejected, returned, stock(ITEM_X, MAIN));
+        assertThat(ok).isEqualTo(2);
+        assertThat(rejected).isEqualTo(3);
+        assertThat(returned).isEqualTo(8);
+        assertThat(stock(ITEM_X, MAIN)).isEqualTo(8);
     }
 }

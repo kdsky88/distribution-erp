@@ -6,7 +6,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
-import { api, showFieldErrors } from '../api/client'
+import { api, errorBody, showFieldErrors } from '../api/client'
+import { useAvailableStock } from '../api/stock'
 import { documentHistory, fetchOrderPage, orderConfig, partnerName, refreshBusiness, useOrder } from '../api/orders'
 import type { Order, OrderKind } from '../api/orders'
 import type { DocSummary, OrderLine, OrderStatus } from '../api/types'
@@ -129,9 +130,15 @@ export function OrderDetail({ kind }: { kind: OrderKind }) {
   const navigate = useNavigate()
   const { user } = useAuth()
   const [processing, setProcessing] = useState(false)
+  const availability = useAvailableStock(query.data?.lines.map((line) => line.itemId) ?? [], kind === 'sales' && query.data?.status === 'DRAFT')
   const action = useMutation({
     mutationFn: (value: keyof typeof actionLabels) => api.post(`${config.path}/${id}/${value}`),
-    onSuccess: () => refreshBusiness(client, config.path, '/audit-logs'),
+    onSuccess: () => refreshBusiness(client, config.path, '/audit-logs', ...(kind === 'sales' ? ['/items', '/stocks'] : [])),
+    onError: (error, value) => {
+      if (kind === 'sales' && value === 'confirm' && errorBody(error)?.code === 'INSUFFICIENT_STOCK') {
+        void refreshBusiness(client, config.path, '/items', '/stocks')
+      }
+    },
   })
   if (!query.data) return <DetailState pending={query.isPending} retry={() => void query.refetch()} />
   const order = query.data
@@ -148,6 +155,10 @@ export function OrderDetail({ kind }: { kind: OrderKind }) {
     { title: '품목', dataIndex: 'itemName', render: (name: string, row) => `${row.itemCode} · ${name}` },
     { title: '단위', dataIndex: 'unit' },
     { title: '수량', dataIndex: 'quantity', align: 'right', render: number },
+    ...(kind === 'sales' && draft ? [{ title: '가용재고', key: 'available', align: 'right' as const, render: (_: unknown, line: OrderLine) => {
+      const available = availability.get(line.itemId)
+      return available === undefined ? '—' : <span className={available < line.quantity ? 'negative' : undefined}>{number(available)}</span>
+    } }] : []),
     { title: config.document, dataIndex: 'processedQuantity', align: 'right', render: number },
     { title: '잔량', dataIndex: 'remainingQuantity', align: 'right', render: number },
     { title: '단가', dataIndex: 'unitPrice', align: 'right', render: money },

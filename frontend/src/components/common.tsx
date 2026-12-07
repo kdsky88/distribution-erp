@@ -12,8 +12,8 @@ export const roles: Record<Role, string> = { ADMIN: '관리자', PURCHASE: '구�
 export const partners: Record<PartnerType, string> = { SUPPLIER: '공급사', CUSTOMER: '고객', BOTH: '겸용' }
 export const statuses: Record<OrderStatus, string> = { DRAFT: '초안', CONFIRMED: '확정', PARTIAL: '부분 처리', COMPLETED: '완료', CLOSED: '잔량 마감', CANCELLED: '취소' }
 const statusColors: Record<OrderStatus, string> = { DRAFT: 'default', CONFIRMED: 'blue', PARTIAL: 'orange', COMPLETED: 'green', CLOSED: 'purple', CANCELLED: 'red' }
-export const ledgerTypes: Record<LedgerType, string> = { RECEIPT: '입고', SHIPMENT: '출고', TRANSFER_IN: '이동 입고', TRANSFER_OUT: '이동 출고', ADJUSTMENT: '조정' }
-const ledgerColors: Record<LedgerType, string> = { RECEIPT: 'green', SHIPMENT: 'red', TRANSFER_IN: 'cyan', TRANSFER_OUT: 'cyan', ADJUSTMENT: 'purple' }
+export const ledgerTypes: Record<LedgerType, string> = { RECEIPT: '입고', SHIPMENT: '출고', TRANSFER_IN: '이동 입고', TRANSFER_OUT: '이동 출고', ADJUSTMENT: '조정', SALES_RETURN: '판매 반품', PURCHASE_RETURN: '구매 반품' }
+const ledgerColors: Record<LedgerType, string> = { RECEIPT: 'green', SHIPMENT: 'red', TRANSFER_IN: 'cyan', TRANSFER_OUT: 'cyan', ADJUSTMENT: 'purple', SALES_RETURN: 'lime', PURCHASE_RETURN: 'volcano' }
 export const auditActions: Record<AuditAction, string> = { CREATE: '생성', UPDATE: '수정', DEACTIVATE: '비활성화', CONFIRM: '확정', CANCEL: '취소', CLOSE: '마감', LOGIN_SUCCESS: '로그인 성공', LOGIN_FAILURE: '로그인 실패' }
 
 export const options = (labels: Record<string, string>) => Object.entries(labels).map(([value, label]) => ({ value, label }))

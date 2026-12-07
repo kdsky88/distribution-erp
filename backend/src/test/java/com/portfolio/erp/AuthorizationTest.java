@@ -68,6 +68,15 @@ class AuthorizationTest extends IntegrationTest {
                 new Endpoint(HttpMethod.POST, "/api/sales-orders/99/shipments", Map.of("warehouseId", MAIN, "shipmentDate", today,
                         "lines", List.of(Map.of("salesOrderLineId", 1, "quantity", 1))), AW),
                 new Endpoint(HttpMethod.GET, "/api/audit-logs", null, A),
+                // v2 반품 (07 §1.3, §5.1)
+                new Endpoint(HttpMethod.POST, "/api/shipments/99/returns", Map.of("warehouseId", MAIN, "returnDate", today,
+                        "reason", "r", "lines", List.of(Map.of("shipmentLineId", 1, "quantity", 1))), AW),
+                new Endpoint(HttpMethod.POST, "/api/goods-receipts/99/returns", Map.of("warehouseId", MAIN, "returnDate", today,
+                        "reason", "r", "lines", List.of(Map.of("goodsReceiptLineId", 1, "quantity", 1))), AW),
+                new Endpoint(HttpMethod.GET, "/api/sales-returns", null, ALL),
+                new Endpoint(HttpMethod.GET, "/api/sales-returns/99", null, ALL),
+                new Endpoint(HttpMethod.GET, "/api/purchase-returns", null, ALL),
+                new Endpoint(HttpMethod.GET, "/api/purchase-returns/99", null, ALL),
                 // ALL: 조회 계열
                 new Endpoint(HttpMethod.GET, "/api/auth/me", null, ALL),
                 new Endpoint(HttpMethod.GET, "/api/items", null, ALL),
@@ -91,6 +100,8 @@ class AuthorizationTest extends IntegrationTest {
         int code = call(role, e.method(), e.url(), e.body()).andReturn().getResponse().getStatus();
         if (e.allowed().contains(role)) {
             assertThat(code).as("%s as %s", e, role).isNotIn(401, 403, 500);
+            // 존재하지 않는 id(99)가 아닌 조회는 200이어야 한다 — 경로 오타(404)를 권한 통과로 오인하지 않게
+            if (e.method() == HttpMethod.GET && !e.url().contains("/99")) assertThat(code).as("%s as %s", e, role).isEqualTo(200);
         } else {
             call(role, e.method(), e.url(), e.body()).andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.code").value("FORBIDDEN"));

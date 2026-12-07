@@ -9,6 +9,7 @@ import type { DocLine, GoodsReceipt, Shipment, StockAdjustment, StockTransfer } 
 import { useAuth } from '../auth/AuthContext'
 import { Dates, DetailState, Filters, Heading, ListTable, number, Signed, timestamp, useList } from '../components/common'
 import { WarehouseSelect } from '../components/selects'
+import { ReturnModal } from '../components/ReturnModal'
 import { StockOperationModal } from '../components/StockOperationModal'
 
 export type DocumentPath = '/goods-receipts' | '/shipments' | '/stock-transfers' | '/stock-adjustments'
@@ -41,6 +42,10 @@ function DocumentDetail({ path, id, close }: { path: DocumentPath; id: string; c
   const config = configs[path]
   const query = useQuery({ queryKey: [path, 'detail', id], queryFn: ({ signal }) => get<Document>(`${path}/${id}`, undefined, signal) })
   const row = query.data
+  const role = useAuth().user?.role
+  const [returning, setReturning] = useState(false)
+  const processed = row && ('receiptNo' in row || 'shipmentNo' in row) ? row : undefined
+  const canReturn = (role === 'ADMIN' || role === 'WAREHOUSE') && processed?.lines.some((line) => line.quantity > line.returnedQuantity)
   const columns: TableColumnsType<DocLine> = [
     { title: '코드', dataIndex: 'itemCode' }, { title: '품목', dataIndex: 'itemName' }, { title: '단위', dataIndex: 'unit' },
   ]
@@ -49,7 +54,9 @@ function DocumentDetail({ path, id, close }: { path: DocumentPath; id: string; c
       { title: '실사', dataIndex: 'countedQuantity', align: 'right', render: number },
       { title: '차이', dataIndex: 'difference', align: 'right', render: (value: number) => <Signed value={value} /> })
   } else columns.push({ title: '수량', dataIndex: 'quantity', align: 'right', render: number })
-  return <Drawer open onClose={close} width={760} title={row ? String(row[config.no as keyof Document]) : `${config.title} 상세`}>
+  if (processed) columns.push({ title: '반품', dataIndex: 'returnedQuantity', align: 'right', render: (value?: number) => value === undefined ? '—' : number(value) })
+  return <Drawer open onClose={close} width={760} title={row ? String(row[config.no as keyof Document]) : `${config.title} 상세`}
+    extra={canReturn && <Button type="primary" onClick={() => setReturning(true)}>반품 등록</Button>}>
     {row ? <>
       <Descriptions column={2} items={[
         { key: 'date', label: '일자', children: date(row) },
@@ -60,6 +67,7 @@ function DocumentDetail({ path, id, close }: { path: DocumentPath; id: string; c
         ...('memo' in row ? [{ key: 'memo', label: '메모', children: row.memo || '—' }] : []),
       ]} />
       <Table<DocLine> columns={columns} rowKey="itemId" dataSource={row.lines} pagination={false} />
+      {returning && processed && <ReturnModal source={processed} close={() => setReturning(false)} />}
     </> : <DetailState pending={query.isPending} retry={() => void query.refetch()} />}
   </Drawer>
 }

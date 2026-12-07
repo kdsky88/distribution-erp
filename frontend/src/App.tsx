@@ -12,12 +12,13 @@ import { MasterPage } from './pages/Masters'
 import { OrderDetail, OrderForm, Orders } from './pages/Orders'
 import { Documents } from './pages/Documents'
 import { Ledger, Stocks } from './pages/Inventory'
+import { Returns } from './pages/Returns'
 import { Audit } from './pages/Audit'
 
 const groups = [
   { key: 'masters', label: '기준정보', icon: <AppstoreOutlined />, links: [['/items', '품목'], ['/partners', '거래처'], ['/warehouses', '창고']] },
-  { key: 'purchase', label: '구매', icon: <InboxOutlined />, links: [['/purchase-orders', '발주 목록'], ['/goods-receipts', '입고 내역']] },
-  { key: 'sales', label: '판매', icon: <ShoppingCartOutlined />, links: [['/sales-orders', '수주 목록'], ['/shipments', '출고 내역']] },
+  { key: 'purchase', label: '구매', icon: <InboxOutlined />, links: [['/purchase-orders', '발주 목록'], ['/goods-receipts', '입고 내역'], ['/purchase-returns', '구매 반품']] },
+  { key: 'sales', label: '판매', icon: <ShoppingCartOutlined />, links: [['/sales-orders', '수주 목록'], ['/shipments', '출고 내역'], ['/sales-returns', '판매 반품']] },
   { key: 'inventory', label: '재고', icon: <DatabaseOutlined />, links: [['/stocks', '재고 현황'], ['/stock-ledger', '수불 이력'], ['/stock-transfers', '창고 이동'], ['/stock-adjustments', '재고 조정']] },
   { key: 'system', label: '시스템', icon: <SettingOutlined />, links: [['/users', '사용자'], ['/audit-logs', '감사 로그']] },
 ] as const
@@ -139,6 +140,8 @@ export function App() {
           </Route>
           <Route path="goods-receipts" element={<Documents key="receipts" path="/goods-receipts" />} />
           <Route path="shipments" element={<Documents key="shipments" path="/shipments" />} />
+          <Route path="purchase-returns" element={<Returns key="purchase" path="/purchase-returns" />} />
+          <Route path="sales-returns" element={<Returns key="sales" path="/sales-returns" />} />
           <Route path="stocks" element={<Stocks />} />
           <Route path="stock-ledger" element={<Ledger />} />
           <Route path="stock-transfers" element={<Documents key="transfers" path="/stock-transfers" />} />

@@ -59,9 +59,13 @@ class AcceptanceScenarioTest extends IntegrationTest {
     @Test
     @DisplayName("3. 두 출고가 동시에 마지막 재고를 가져가면 하나만 성공")
     void concurrentLastUnitOnlyOneWins() throws Exception {
-        stockIn(ITEM_X, MAIN, 5);
+        // v2: 가용재고 이상은 확정할 수 없으므로 10개로 두 수주(5+5)를 확정한 뒤, 메인창고 재고만 5로 줄인다(부산으로 이동)
+        stockIn(ITEM_X, MAIN, 10);
         long so1 = confirmedSo(ITEM_X, 5);
         long so2 = confirmedSo(ITEM_X, 5);
+        post("warehouse", "/api/stock-transfers", Map.of("fromWarehouseId", MAIN, "toWarehouseId", BUSAN,
+                "transferDate", TODAY.toString(), "lines", List.of(Map.of("itemId", ITEM_X, "quantity", 5))))
+                .andExpect(status().isCreated());
         long line1 = firstLineId("/api/sales-orders/" + so1), line2 = firstLineId("/api/sales-orders/" + so2);
 
         ExecutorService pool = Executors.newFixedThreadPool(2);

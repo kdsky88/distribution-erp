@@ -91,6 +91,34 @@ public class StockService {
                 .collect(Collectors.toMap(r -> (Long) r[0], r -> ((Number) r[1]).intValue()));
     }
 
+    /** 품목별 예약수량 (ADR-19: 저장하지 않고 매번 계산). */
+    @Transactional(readOnly = true)
+    public Map<Long, Integer> reservedByItem(Collection<Long> itemIds) {
+        if (itemIds.isEmpty()) return Map.of();
+        return stocks.reservedByItem(itemIds).stream()
+                .collect(Collectors.toMap(r -> ((Number) r[0]).longValue(), r -> ((Number) r[1]).intValue()));
+    }
+
+    /**
+     * 07 RS-03/RS-05: 품목 행을 품목ID 순으로 잠근 뒤 가용재고(전 창고 합계 − 예약) ≥ 필요수량 인지 검사.
+     * 같은 품목의 수주 확정·구매 반품이 이 잠금으로 직렬화된다. 잠금 순서: 주문/원 전표 → 품목 → 재고 (07 §2.4).
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void requireAvailable(Map<Long, Integer> requiredByItem) {
+        List<Item> locked = items.lockAll(new TreeSet<>(requiredByItem.keySet()));
+        Map<Long, Integer> totals = totalsByItem(requiredByItem.keySet());
+        Map<Long, Integer> reserved = reservedByItem(requiredByItem.keySet());
+        List<String> shortages = new ArrayList<>();
+        for (Item item : locked) {
+            int available = totals.getOrDefault(item.getId(), 0) - reserved.getOrDefault(item.getId(), 0);
+            int required = requiredByItem.get(item.getId());
+            if (required > available) shortages.add("%s(필요 %d, 가용 %d)".formatted(item.getName(), required, available));
+        }
+        if (!shortages.isEmpty()) {
+            throw new BusinessException(ErrorCode.INSUFFICIENT_STOCK, "가용재고가 부족합니다: " + String.join(", ", shortages));
+        }
+    }
+
     /** 품목별 재고 + 창고별 분포. warehouseId: 그 창고에 행이 있는 품목만. lowStockOnly: 활성 품목 중 합계 < 안전재고. */
     @Transactional(readOnly = true)
     public PageResponse<StockRow> search(String keyword, Long warehouseId, boolean lowStockOnly, Pageable pageable) {
@@ -105,13 +133,16 @@ public class StockService {
         Map<Long, Item> itemMap = items.findAllById(itemIds).stream().collect(Collectors.toMap(Item::getId, Function.identity()));
         Map<Long, List<Stock>> byItem = stocks.findWithWarehouseByItemIds(itemIds).stream()
                 .collect(Collectors.groupingBy(s -> s.getItem().getId()));
+        Map<Long, Integer> reserved = reservedByItem(itemIds);
         return itemIds.stream().map(id -> {
             Item i = itemMap.get(id);
             List<StockRow.ByWarehouse> dist = byItem.getOrDefault(id, List.of()).stream()
                     .map(s -> new StockRow.ByWarehouse(s.getWarehouse().getId(), s.getWarehouse().getName(), s.getQuantity()))
                     .toList();
             int totalQty = dist.stream().mapToInt(StockRow.ByWarehouse::quantity).sum();
-            return new StockRow(id, i.getCode(), i.getName(), i.getUnit(), i.getSafetyStock(), totalQty, dist);
+            int reservedQty = reserved.getOrDefault(id, 0);
+            return new StockRow(id, i.getCode(), i.getName(), i.getUnit(), i.getSafetyStock(), totalQty, reservedQty,
+                    totalQty - reservedQty, dist);
         }).toList();
     }
 

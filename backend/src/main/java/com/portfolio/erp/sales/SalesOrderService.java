@@ -17,6 +17,7 @@ import com.portfolio.erp.item.ItemService;
 import com.portfolio.erp.partner.PartnerService;
 import com.portfolio.erp.sales.dto.SalesOrderRequest;
 import com.portfolio.erp.sales.dto.SalesOrderResponse;
+import com.portfolio.erp.stock.StockService;
 import com.portfolio.erp.user.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -27,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -37,6 +39,7 @@ public class SalesOrderService {
     private final DocumentSequenceService sequences;
     private final AuditService auditService;
     private final UserRepository users;
+    private final StockService stockService;
 
     @Transactional(readOnly = true)
     public PageResponse<SalesOrderResponse> search(String keyword, OrderStatus status, Long customerId,
@@ -97,6 +100,12 @@ public class SalesOrderService {
     private SalesOrderResponse transition(Long id, OrderStatus.Action action, AuditAction auditAction) {
         SalesOrder so = orders.findForUpdate(id).orElseThrow(() -> BusinessException.notFound("수주"));
         OrderStatus before = so.getStatus();
+        if (action == OrderStatus.Action.CONFIRM) {
+            // 07 RS-03: 상태 확인(409) 후 품목 행 잠금 → 라인마다 수량 ≤ 가용재고 (잠금 순서: 수주 → 품목)
+            before.require(action);
+            stockService.requireAvailable(so.getLines().stream().collect(
+                    Collectors.toMap(l -> l.getItem().getId(), SalesOrderLine::getQuantity, Integer::sum)));
+        }
         so.transition(action);
         orders.flush(); // 응답에 증가된 version 반영
         auditService.record(auditAction, AuditTarget.SALES_ORDER, id,

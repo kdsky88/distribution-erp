@@ -34,8 +34,11 @@ public class ItemService {
     public PageResponse<ItemResponse> search(String keyword, Boolean active, Pageable pageable) {
         Specification<Item> spec = Specification.allOf(Specs.keyword(keyword, "code", "name"), Specs.eq("active", active));
         Page<Item> page = items.findAll(spec, pageable);
-        Map<Long, Integer> totals = stockService.totalsByItem(page.map(Item::getId).getContent());
-        return PageResponse.of(page.map(i -> ItemResponse.of(i, totals.getOrDefault(i.getId(), 0))));
+        List<Long> ids = page.map(Item::getId).getContent();
+        Map<Long, Integer> totals = stockService.totalsByItem(ids);
+        Map<Long, Integer> reserved = stockService.reservedByItem(ids);
+        return PageResponse.of(page.map(i -> ItemResponse.of(i, totals.getOrDefault(i.getId(), 0),
+                reserved.getOrDefault(i.getId(), 0))));
     }
 
     @Transactional(readOnly = true)
@@ -49,7 +52,7 @@ public class ItemService {
             throw new BusinessException(ErrorCode.DUPLICATE, "이미 사용 중인 품목코드입니다: " + r.code());
         }
         Item item = items.save(new Item(r));
-        ItemResponse res = ItemResponse.of(item, 0);
+        ItemResponse res = ItemResponse.of(item, 0, 0);
         auditService.record(AuditAction.CREATE, AuditTarget.ITEM, item.getId(), Map.of("after", res));
         return res;
     }
@@ -81,6 +84,8 @@ public class ItemService {
     }
 
     private ItemResponse toResponse(Item item) {
-        return ItemResponse.of(item, stockService.totalsByItem(List.of(item.getId())).getOrDefault(item.getId(), 0));
+        List<Long> id = List.of(item.getId());
+        return ItemResponse.of(item, stockService.totalsByItem(id).getOrDefault(item.getId(), 0),
+                stockService.reservedByItem(id).getOrDefault(item.getId(), 0));
     }
 }

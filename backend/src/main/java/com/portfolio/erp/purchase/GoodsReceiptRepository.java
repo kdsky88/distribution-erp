@@ -2,6 +2,9 @@ package com.portfolio.erp.purchase;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.Query;
 
 import java.time.LocalDate;
@@ -18,4 +21,9 @@ public interface GoodsReceiptRepository extends JpaRepository<GoodsReceipt, Long
             WHERE gr.receipt_date >= :from
             GROUP BY 1""", nativeQuery = true)
     List<Object[]> monthlyAmounts(LocalDate from);
+
+    /** ADR-20: 반품은 원 전표 행을 먼저 잠가 같은 전표의 동시 반품을 직렬화한다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select x from GoodsReceipt x where x.id = :id")
+    Optional<GoodsReceipt> findForUpdate(Long id);
 }
