@@ -1,0 +1,5 @@
+package com.portfolio.erp.common.audit;
+
+public enum AuditTarget {
+    USER, ITEM, PARTNER, WAREHOUSE, PURCHASE_ORDER, SALES_ORDER, GOODS_RECEIPT, SHIPMENT, STOCK_TRANSFER, STOCK_ADJUSTMENT
+}

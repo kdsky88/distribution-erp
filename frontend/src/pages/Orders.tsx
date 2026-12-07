@@ -1,156 +1,189 @@
 import { useState } from 'react'
-import { Button, Card, DatePicker, Descriptions, Empty, Form, InputNumber, Popconfirm, Select, Space, Spin, Table, Tag } from 'antd'
+import { App, Button, Card, Checkbox, DatePicker, Descriptions, Empty, Form, Input, Popconfirm, Select, Space, Table } from 'antd'
 import type { TableColumnsType } from 'antd'
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { PlusOutlined } from '@ant-design/icons'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
-import { api, get } from '../api/client'
-import type { Order, OrderLine, OrderRequest, OrderStatus } from '../api/types'
-import { currency, PartnerSelect, dateTime, Heading, ItemSelect, LoadError, options, Search, statusColors, statusLabels, usePage } from './shared'
+import { api, showFieldErrors } from '../api/client'
+import { documentHistory, fetchOrderPage, orderConfig, partnerName, refreshBusiness, useOrder } from '../api/orders'
+import type { Order, OrderKind } from '../api/orders'
+import type { DocSummary, OrderLine, OrderStatus } from '../api/types'
+import { useAuth } from '../auth/AuthContext'
+import { Dates, DetailState, Filters, Heading, Keyword, ListTable, money, number, options, required, statuses, StatusTag, today, useList } from '../components/common'
+import { PartnerSelect } from '../components/selects'
+import { OrderLinesEditor } from '../components/OrderLinesEditor'
+import type { DraftLine } from '../components/OrderLinesEditor'
+import { ProcessOrderModal } from '../components/ProcessOrderModal'
 
-function orderBadge(status: OrderStatus) {
-  return <Tag color={statusColors[status]}>{statusLabels[status]}</Tag>
-}
-
-const orderColumns: TableColumnsType<Order> = [
-  { title: '주문번호', dataIndex: 'orderNo', render: (value: string, row) => <Link to={`/orders/${row.id}`}>{value}</Link> },
-  { title: '거래처', dataIndex: 'partnerName' },
-  { title: '주문일', dataIndex: 'orderDate' },
-  { title: '상태', dataIndex: 'status', render: orderBadge },
-  { title: '합계', dataIndex: 'totalAmount', align: 'right', render: currency },
-]
-
-export function Orders() {
+export function Orders({ kind }: { kind: OrderKind }) {
+  const config = orderConfig[kind]
+  const { user } = useAuth()
   const navigate = useNavigate()
-  const [keyword, setKeyword] = useState('')
-  const [status, setStatus] = useState<OrderStatus>()
-  const { query, resetPage, pagination } = usePage<Order>('orders', { status, keyword })
-
+  const canWrite = user?.role === 'ADMIN' || user?.role === config.role
+  const list = useList<Order>(config.path, {
+    filterKeys: ['keyword', 'status', 'progress', config.partnerId, 'from', 'to'],
+    fetchPage: (params, signal) => fetchOrderPage(config.path, params, signal),
+  })
   return <>
-    <Heading title="판매 주문" action={<Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/orders/new')}>주문 생성</Button>} />
-    <Card>
-      <Space wrap className="filters">
-        <Search placeholder="주문번호 또는 거래처 검색" onSearch={(value) => { setKeyword(value); resetPage() }} />
-        <Select<OrderStatus> className="filter-select" placeholder="주문 상태" allowClear options={options(statusLabels)} value={status}
-          onChange={(value) => { setStatus(value); resetPage() }} />
-      </Space>
-      {query.isError ? <LoadError retry={() => void query.refetch()} /> :
-        <Table rowKey="id" columns={orderColumns} dataSource={query.data?.content} loading={query.isFetching} pagination={pagination} scroll={{ x: 'max-content' }} />}
-    </Card>
+    <Heading title={`${config.label} 목록`} action={canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate(`${config.path}/new`)}>{config.label} 등록</Button>} />
+    <ListTable list={list} table={{ rowKey: 'id', columns: [
+      { title: `${config.label}번호`, dataIndex: 'orderNo', render: (value: string, row) => <Link to={`${config.path}/${row.id}`}>{value}</Link> },
+      { title: config.partner, key: 'partner', render: (_, row) => partnerName(row) },
+      { title: `${config.label}일`, dataIndex: 'orderDate' }, { title: '납기일', dataIndex: 'dueDate' },
+      { title: '상태', dataIndex: 'status', render: (status: OrderStatus) => <StatusTag status={status} /> },
+      { title: '합계', dataIndex: 'totalAmount', align: 'right', render: money }, { title: '작성자', dataIndex: 'createdBy' },
+    ] }}>
+      <Filters values={list.filters} submit={list.searchFilters}>
+        <Keyword placeholder={`문서번호 또는 ${config.partner}`} />
+        <Form.Item name="status"><Select className="filter-select" options={options(statuses)} placeholder="상태" allowClear /></Form.Item>
+        <Form.Item name="progress" valuePropName="checked"><Checkbox>진행 중</Checkbox></Form.Item>
+        <Form.Item name={config.partnerId}><PartnerSelect type={config.partnerType} active={false} allowClear /></Form.Item>
+        <Dates />
+      </Filters>
+    </ListTable>
   </>
 }
 
-type OrderFormValues = Omit<OrderRequest, 'orderDate'> & { orderDate: Dayjs }
-const amount = (line?: Partial<OrderRequest['lines'][number]>) => (line?.quantity ?? 0) * (line?.unitPrice ?? 0)
+type OrderFormValues = {
+  supplierId?: number
+  customerId?: number
+  orderDate: Dayjs
+  dueDate?: Dayjs
+  memo?: string
+  lines: DraftLine[]
+}
 
-export function CreateOrder() {
+export function OrderForm({ kind }: { kind: OrderKind }) {
+  const { id } = useParams()
+  const query = useOrder(kind, id)
+  const config = orderConfig[kind]
+  if (!id) return <OrderEditor kind={kind} />
+  if (!query.data) return <DetailState pending={query.isPending} retry={() => void query.refetch()} />
+  if (query.data.status !== 'DRAFT') return <Card>
+    <Heading title="초안 상태에서만 수정할 수 있습니다" action={<Link to={`${config.path}/${id}`}>상세로 돌아가기</Link>} />
+  </Card>
+  return <OrderEditor key={`${id}:${query.data.version}`} kind={kind} order={query.data} />
+}
+
+function OrderEditor({ kind, order }: { kind: OrderKind; order?: Order }) {
+  const config = orderConfig[kind]
   const [form] = Form.useForm<OrderFormValues>()
-  const lines = Form.useWatch('lines', form) ?? []
   const navigate = useNavigate()
   const client = useQueryClient()
+  const { message } = App.useApp()
+  const backTo = order ? `${config.path}/${order.id}` : config.path
   const save = useMutation({
-    mutationFn: async (values: OrderFormValues) => (await api.post<Order>('/orders', {
-      ...values, orderDate: values.orderDate.format('YYYY-MM-DD'),
-    })).data,
-    onSuccess: (order) => {
-      void client.invalidateQueries({ queryKey: ['orders'] })
-      void client.invalidateQueries({ queryKey: ['dashboard'] })
-      navigate(`/orders/${order.id}`, { replace: true })
+    mutationFn: async (values: OrderFormValues) => {
+      const body = {
+        [config.partnerId]: values[config.partnerId], orderDate: values.orderDate.format('YYYY-MM-DD'),
+        dueDate: values.dueDate?.format('YYYY-MM-DD'), memo: values.memo,
+        lines: values.lines.map(({ itemId, quantity, unitPrice }) => ({ itemId, quantity, unitPrice })),
+        ...(order && { version: order.version }),
+      }
+      return (order ? await api.put<Order>(backTo, body) : await api.post<Order>(config.path, body)).data
+    },
+    onError: (error) => showFieldErrors(form, error),
+    onSuccess: async (saved) => {
+      await refreshBusiness(client, config.path, '/audit-logs')
+      navigate(`${config.path}/${saved.id}`, { replace: true })
     },
   })
-
   return <>
-    <Heading title="주문 생성" action={<Link to="/orders">주문 목록</Link>} />
+    <Heading title={`${config.label} ${order ? '수정' : '등록'}`} action={<Link to={backTo}>{order ? '상세로 돌아가기' : '목록으로 돌아가기'}</Link>} />
     <Card>
-      <Form<OrderFormValues> form={form} layout="vertical" initialValues={{ orderDate: dayjs(), lines: [{ quantity: 1 }] }}
-        onFinish={(values) => { if (!save.isPending) save.mutate(values) }}>
-        <div className="order-meta">
-          <Form.Item label="거래처" name="partnerId" rules={[{ required: true }]}><PartnerSelect /></Form.Item>
-          <Form.Item label="주문일" name="orderDate" rules={[{ required: true }]}><DatePicker format="YYYY-MM-DD" /></Form.Item>
+      <Form form={form} layout="vertical" initialValues={order ? {
+        supplierId: 'supplierId' in order ? order.supplierId : undefined,
+        customerId: 'customerId' in order ? order.customerId : undefined,
+        orderDate: dayjs(order.orderDate), dueDate: order.dueDate ? dayjs(order.dueDate) : undefined,
+        memo: order.memo, lines: order.lines,
+      } : { orderDate: today(), lines: [{ quantity: 1 }] }} onFinish={(values) => {
+        if (save.isPending) return
+        if (new Set(values.lines.map((line) => line.itemId)).size !== values.lines.length) {
+          void message.error('같은 품목을 두 번 선택할 수 없습니다.')
+          return
+        }
+        save.mutate(values)
+      }}>
+        <div className="form-meta">
+          <Form.Item label={config.partner} name={config.partnerId} rules={required}><PartnerSelect type={config.partnerType} /></Form.Item>
+          <Form.Item label={`${config.label}일`} name="orderDate" rules={required}><DatePicker format="YYYY-MM-DD" /></Form.Item>
+          <Form.Item label="납기일" name="dueDate"><DatePicker format="YYYY-MM-DD" /></Form.Item>
         </div>
-        <h2>주문 품목</h2>
-        <Form.List name="lines" rules={[{ validator: (_, value) => value?.length ? Promise.resolve() : Promise.reject(new Error('품목을 1개 이상 추가하세요.')) }]}>
-          {(fields, { add, remove }, { errors }) => <>
-            {fields.map(({ key, name, ...field }) => (
-              <div className="order-line" key={key}>
-                <Form.Item {...field} label="품목" name={[name, 'itemId']} rules={[{ required: true }]}>
-                  <ItemSelect onChange={(_, item) => { if (item) form.setFieldValue(['lines', name, 'unitPrice'], item.unitPrice) }} />
-                </Form.Item>
-                <Form.Item {...field} label="수량" name={[name, 'quantity']} rules={[
-                  { required: true },
-                  { validator: (_, value: number | undefined) => value == null || value > 0 ? Promise.resolve() : Promise.reject(new Error('0보다 큰 수량을 입력하세요.')) },
-                ]}><InputNumber precision={0} /></Form.Item>
-                <Form.Item {...field} label="단가 (원)" name={[name, 'unitPrice']} rules={[{ required: true }]}><InputNumber min={0} precision={0} /></Form.Item>
-                <div className="line-amount"><span>금액</span><strong>{currency(amount(lines[name]))}</strong></div>
-                <Button className="remove-line" aria-label={`${name + 1}번째 품목 삭제`} danger type="text" icon={<DeleteOutlined />} onClick={() => remove(name)} />
-              </div>
-            ))}
-            <Form.ErrorList errors={errors} />
-            <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ quantity: 1 })}>품목 추가</Button>
-          </>}
-        </Form.List>
-        <div className="order-total">
-          <div>합계 <strong>{currency(lines.reduce((total, line) => total + amount(line), 0))}</strong></div>
-          <Button type="primary" htmlType="submit" loading={save.isPending}>주문 저장</Button>
-        </div>
+        <Form.Item label="메모" name="memo"><Input.TextArea rows={2} /></Form.Item>
+        <OrderLinesEditor kind={kind} form={form} />
+        <div className="form-actions"><Space><Button onClick={() => navigate(backTo)} disabled={save.isPending}>취소</Button><Button type="primary" htmlType="submit" loading={save.isPending}>저장</Button></Space></div>
       </Form>
     </Card>
   </>
 }
 
-const lineColumns: TableColumnsType<OrderLine> = [
-  { title: '품목명', dataIndex: 'itemName' },
-  { title: '수량', dataIndex: 'quantity', align: 'right' },
-  { title: '단가', dataIndex: 'unitPrice', align: 'right', render: currency },
-  { title: '금액', dataIndex: 'amount', align: 'right', render: currency },
-]
-const actionsByStatus = {
-  DRAFT: ['confirm', 'cancel'],
-  CONFIRMED: ['ship', 'cancel'],
-  SHIPPED: [],
-  CANCELLED: [],
-} as const
-const actionLabels = { confirm: '확정', ship: '출고', cancel: '취소' }
+const actionLabels = { confirm: '확정', cancel: '취소', close: '잔량 마감' }
 
-export function OrderDetail() {
+export function OrderDetail({ kind }: { kind: OrderKind }) {
   const { id } = useParams()
+  const config = orderConfig[kind]
+  const query = useOrder(kind, id)
   const client = useQueryClient()
-  const query = useQuery({ queryKey: ['orders', 'detail', id], queryFn: ({ signal }) => get<Order>(`/orders/${id}`, undefined, signal) })
-  const transition = useMutation({
-    mutationFn: (action: keyof typeof actionLabels) => api.post(`/orders/${id}/${action}`),
-    onSuccess: async (_, action) => {
-      const refresh = [client.invalidateQueries({ queryKey: ['orders'] }), client.invalidateQueries({ queryKey: ['dashboard'] })]
-      if (action === 'ship') refresh.push(client.invalidateQueries({ queryKey: ['items'] }), client.invalidateQueries({ queryKey: ['stock/movements'] }))
-      await Promise.all(refresh)
-    },
+  const navigate = useNavigate()
+  const { user } = useAuth()
+  const [processing, setProcessing] = useState(false)
+  const action = useMutation({
+    mutationFn: (value: keyof typeof actionLabels) => api.post(`${config.path}/${id}/${value}`),
+    onSuccess: () => refreshBusiness(client, config.path, '/audit-logs'),
   })
-  if (query.isPending) return <div className="center"><Spin /></div>
-  if (query.isError) return <LoadError retry={() => void query.refetch()} />
-
+  if (!query.data) return <DetailState pending={query.isPending} retry={() => void query.refetch()} />
   const order = query.data
+  const history = documentHistory(order)
+  const canWrite = user?.role === 'ADMIN' || user?.role === config.role
+  const canProcess = (user?.role === 'ADMIN' || user?.role === 'WAREHOUSE') && (order.status === 'CONFIRMED' || order.status === 'PARTIAL')
+  const draft = order.status === 'DRAFT'
+  const actions: (keyof typeof actionLabels)[] = []
+  if (draft) actions.push('confirm')
+  if (draft || (order.status === 'CONFIRMED' && history.length === 0)) actions.push('cancel')
+  if (order.status === 'PARTIAL') actions.push('close')
+  const lineColumns: TableColumnsType<OrderLine> = [
+    { title: '#', dataIndex: 'lineNo' },
+    { title: '품목', dataIndex: 'itemName', render: (name: string, row) => `${row.itemCode} · ${name}` },
+    { title: '단위', dataIndex: 'unit' },
+    { title: '수량', dataIndex: 'quantity', align: 'right', render: number },
+    { title: config.document, dataIndex: 'processedQuantity', align: 'right', render: number },
+    { title: '잔량', dataIndex: 'remainingQuantity', align: 'right', render: number },
+    { title: '단가', dataIndex: 'unitPrice', align: 'right', render: money },
+    { title: '금액', dataIndex: 'amount', align: 'right', render: money },
+  ]
   return <>
-    <Heading title={order.orderNo} action={<Link to="/orders">주문 목록</Link>} />
+    <Heading title={`${order.orderNo}`} action={<Space wrap>
+      {canWrite && draft && <Button disabled={action.isPending} onClick={() => navigate(`${config.path}/${id}/edit`)}>수정</Button>}
+      {canWrite && actions.map((value) => value === 'confirm'
+        ? <Button key={value} type="primary" loading={action.isPending} onClick={() => action.mutate(value)}>확정</Button>
+        : <Popconfirm key={value} title={`${actionLabels[value]}하시겠습니까?`} onConfirm={() => action.mutateAsync(value).catch(() => undefined)} okText={actionLabels[value]} cancelText="닫기">
+          <Button danger disabled={action.isPending}>{actionLabels[value]}</Button>
+        </Popconfirm>)}
+      {canProcess && <Button type="primary" disabled={action.isPending} onClick={() => setProcessing(true)}>{config.document} 처리</Button>}
+      <Link to={config.path}>목록</Link>
+    </Space>} />
     <div className="detail-stack">
-      <Card title="주문 정보" extra={orderBadge(order.status)}>
-        <Descriptions column={{ xs: 1, sm: 2, lg: 4 }} items={[
-          { key: 'partner', label: '거래처', children: order.partnerName },
-          { key: 'date', label: '주문일', children: order.orderDate },
-          { key: 'created', label: '등록 일시', children: dateTime(order.createdAt) },
-          { key: 'total', label: '합계', children: currency(order.totalAmount) },
+      <Card title={`${config.label} 정보`} extra={<StatusTag status={order.status} />}>
+        <Descriptions column={3} items={[
+          { key: 'partner', label: config.partner, children: partnerName(order) },
+          { key: 'date', label: `${config.label}일`, children: order.orderDate },
+          { key: 'due', label: '납기일', children: order.dueDate ?? '—' },
+          { key: 'created', label: '작성자', children: order.createdBy },
+          { key: 'total', label: '합계', children: money(order.totalAmount) },
+          { key: 'memo', label: '메모', children: order.memo || '—' },
         ]} />
-        <Space wrap>
-          {actionsByStatus[order.status].map((action) => <Popconfirm key={action} title={`주문을 ${actionLabels[action]}하시겠습니까?`}
-            okText={actionLabels[action]} cancelText="닫기" onConfirm={() => transition.mutateAsync(action).catch(() => undefined)}>
-            <Button type={action === 'cancel' ? 'default' : 'primary'} danger={action === 'cancel'} disabled={transition.isPending}>{actionLabels[action]}</Button>
-          </Popconfirm>)}
-        </Space>
       </Card>
-      <Card title="주문 품목">
-        {order.lines.length ? <Table rowKey="id" dataSource={order.lines} columns={lineColumns} pagination={false} scroll={{ x: 'max-content' }} /> :
-          <Empty description="등록된 품목이 없습니다" />}
+      <Card title="품목 라인"><Table rowKey="id" columns={lineColumns} dataSource={order.lines} pagination={false} /></Card>
+      <Card title={`${config.document} 이력`}>
+        <Table<DocSummary> rowKey="id" dataSource={history} pagination={false} locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} /> }} columns={[
+          { title: '전표번호', dataIndex: 'no', render: (no: string, row) => <Link to={`${config.documentPath}?record=${row.id}`}>{no}</Link> },
+          { title: `${config.document}일`, dataIndex: 'date' }, { title: '창고', dataIndex: 'warehouseName' },
+          { title: '수량', dataIndex: 'totalQuantity', align: 'right', render: number },
+        ]} />
       </Card>
     </div>
+    {processing && canProcess && <ProcessOrderModal kind={kind} order={order} close={() => setProcessing(false)} />}
   </>
 }

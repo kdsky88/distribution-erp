@@ -1,19 +1,17 @@
 package com.portfolio.erp.partner;
 
+import com.portfolio.erp.common.BaseEntity;
+import com.portfolio.erp.partner.dto.PartnerRequest;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
-
 @Entity
+@Table(name = "partners")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class Partner {
-    public enum Type { CUSTOMER, SUPPLIER }
-
+public class Partner extends BaseEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -21,24 +19,25 @@ public class Partner {
     private String name;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private Type type;
+    private PartnerType type;
+    @Column(nullable = false, unique = true)
     private String businessNo;
-    private String contact;
+    private String contactName;
     private String phone;
     private String email;
-    @Column(nullable = false, updatable = false)
-    private LocalDateTime createdAt = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+    private boolean active = true;
 
-    public Partner(PartnerDto.Request r) {
+    public Partner(PartnerRequest r) {
         update(r);
     }
 
-    public void update(PartnerDto.Request r) {
+    public void update(PartnerRequest r) {
         this.name = r.name();
         this.type = r.type();
-        this.businessNo = r.businessNo();
-        this.contact = r.contact();
+        this.businessNo = r.businessNo().trim();
+        this.contactName = r.contactName();
         this.phone = r.phone();
         this.email = r.email();
+        if (r.active() != null) this.active = r.active();
     }
 }

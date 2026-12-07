@@ -1,89 +1,92 @@
-export type Page<T> = {
-  content: T[]
-  page: number
-  size: number
-  totalElements: number
-  totalPages: number
+export type Role = 'ADMIN' | 'PURCHASE' | 'SALES' | 'WAREHOUSE';
+export type PartnerType = 'SUPPLIER' | 'CUSTOMER' | 'BOTH';
+export type OrderStatus = 'DRAFT' | 'CONFIRMED' | 'PARTIAL' | 'COMPLETED' | 'CLOSED' | 'CANCELLED';
+export type LedgerType = 'RECEIPT' | 'SHIPMENT' | 'TRANSFER_OUT' | 'TRANSFER_IN' | 'ADJUSTMENT';
+export type AuditAction = 'CREATE' | 'UPDATE' | 'DEACTIVATE' | 'CONFIRM' | 'CANCEL' | 'CLOSE'
+                 | 'LOGIN_SUCCESS' | 'LOGIN_FAILURE';
+
+export interface Page<T> { content: T[]; page: number; size: number; totalElements: number; totalPages: number }
+
+export interface User { id: number; username: string; name: string; role: Role; active: boolean; createdAt: string }
+
+export interface Item {
+  id: number; code: string; name: string; unit: string;
+  purchasePrice: number; salesPrice: number; safetyStock: number;
+  totalStock: number;            // 전 창고 합계 (조회 전용)
+  active: boolean; createdAt: string;
+}
+export interface Partner {
+  id: number; name: string; type: PartnerType; businessNo: string;
+  contactName?: string; phone?: string; email?: string; active: boolean; createdAt: string;
+}
+export interface Warehouse { id: number; code: string; name: string; address?: string; active: boolean }
+
+export interface StockRow {
+  itemId: number; itemCode: string; itemName: string; unit: string; safetyStock: number;
+  totalQuantity: number;
+  byWarehouse: { warehouseId: number; warehouseName: string; quantity: number }[];
+}
+export interface LedgerEntry {
+  id: number; itemId: number; itemName: string; warehouseId: number; warehouseName: string;
+  type: LedgerType; quantityChange: number; balanceAfter: number;
+  refType: 'GOODS_RECEIPT' | 'SHIPMENT' | 'STOCK_TRANSFER' | 'STOCK_ADJUSTMENT';
+  refId: number; refNo: string;  // 원천 전표 번호 (화면 링크용)
+  createdBy: string; createdAt: string;
 }
 
-export type ApiError = {
-  status: number
-  code: 'VALIDATION_ERROR' | 'UNAUTHORIZED' | 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT' | 'INSUFFICIENT_STOCK' | 'INTERNAL_ERROR'
-  message: string
+export interface OrderLine {
+  id: number; lineNo: number; itemId: number; itemCode: string; itemName: string; unit: string;
+  quantity: number; unitPrice: number; amount: number;
+  processedQuantity: number;     // PO: 입고 누계, SO: 출고 누계
+  remainingQuantity: number;
+}
+export interface DocSummary { id: number; no: string; date: string; warehouseName: string; totalQuantity: number }
+
+export interface PurchaseOrder {
+  id: number; orderNo: string; supplierId: number; supplierName: string;
+  orderDate: string; dueDate?: string; status: OrderStatus; totalAmount: number; memo?: string;
+  lines: OrderLine[];            // 목록 응답에서는 빈 배열
+  receipts: DocSummary[];        // 목록 응답에서는 빈 배열
+  createdBy: string; createdAt: string; version: number;
+}
+export interface SalesOrder {
+  id: number; orderNo: string; customerId: number; customerName: string;
+  orderDate: string; dueDate?: string; status: OrderStatus; totalAmount: number; memo?: string;
+  lines: OrderLine[]; shipments: DocSummary[];
+  createdBy: string; createdAt: string; version: number;
 }
 
-export type User = { id: number; username: string; name: string; role: 'ADMIN' | 'STAFF' }
-export type LoginRequest = { username: string; password: string }
-export type LoginResponse = { accessToken: string; user: User }
-
-export type Item = {
-  id: number
-  code: string
-  name: string
-  unit: string
-  unitPrice: number
-  safetyStock: number
-  currentStock: number
-  createdAt: string
+export interface DocLine { itemId: number; itemCode: string; itemName: string; unit: string; quantity: number }
+export interface GoodsReceipt {
+  id: number; receiptNo: string; purchaseOrderId: number; purchaseOrderNo: string;
+  warehouseId: number; warehouseName: string; receiptDate: string;
+  lines: DocLine[]; createdBy: string; createdAt: string;
 }
-export type ItemRequest = Pick<Item, 'code' | 'name' | 'unit' | 'unitPrice' | 'safetyStock'>
-
-export type PartnerType = 'CUSTOMER' | 'SUPPLIER'
-export type Partner = {
-  id: number
-  name: string
-  type: PartnerType
-  businessNo: string
-  contact: string
-  phone: string
-  email: string
-  createdAt: string
+export interface Shipment {
+  id: number; shipmentNo: string; salesOrderId: number; salesOrderNo: string;
+  warehouseId: number; warehouseName: string; shipmentDate: string;
+  lines: DocLine[]; createdBy: string; createdAt: string;
 }
-export type PartnerRequest = Omit<Partner, 'id' | 'createdAt'>
-
-export type MovementType = 'IN' | 'OUT' | 'ADJUST'
-export type StockMovement = {
-  id: number
-  itemId: number
-  itemName: string
-  type: MovementType
-  quantity: number
-  note: string
-  createdBy: string
-  createdAt: string
+export interface StockTransfer {
+  id: number; transferNo: string; fromWarehouseId: number; fromWarehouseName: string;
+  toWarehouseId: number; toWarehouseName: string; transferDate: string; memo?: string;
+  lines: DocLine[]; createdBy: string; createdAt: string;
 }
-export type StockMovementRequest = Pick<StockMovement, 'itemId' | 'type' | 'quantity' | 'note'>
-
-export type OrderStatus = 'DRAFT' | 'CONFIRMED' | 'SHIPPED' | 'CANCELLED'
-export type OrderLine = {
-  id: number
-  itemId: number
-  itemName: string
-  quantity: number
-  unitPrice: number
-  amount: number
-}
-export type Order = {
-  id: number
-  orderNo: string
-  partnerId: number
-  partnerName: string
-  orderDate: string
-  status: OrderStatus
-  totalAmount: number
-  lines: OrderLine[]
-  createdAt: string
-}
-export type OrderRequest = {
-  partnerId: number
-  orderDate: string
-  lines: Pick<OrderLine, 'itemId' | 'quantity' | 'unitPrice'>[]
+export interface StockAdjustment {
+  id: number; adjustmentNo: string; warehouseId: number; warehouseName: string; reason: string;
+  lines: (DocLine & { systemQuantity: number; countedQuantity: number; difference: number })[];
+  createdBy: string; createdAt: string;    // DocLine.quantity = difference
 }
 
-export type DashboardSummary = {
-  itemCount: number
-  partnerCount: number
-  lowStockItems: Item[]
-  monthlySales: { month: string; amount: number }[]
-  orderStatusCounts: Record<OrderStatus, number>
+export interface AuditLog {
+  id: number; userId?: number; username: string; action: AuditAction;
+  targetType: string; targetId?: number; detail?: Record<string, unknown>; createdAt: string;
+}
+
+export interface DashboardSummary {
+  itemCount: number; partnerCount: number; warehouseCount: number;
+  openPurchaseOrders: number;    // CONFIRMED + PARTIAL
+  openSalesOrders: number;
+  lowStockItems: StockRow[];     // 최대 10건
+  monthly: { month: string; purchaseAmount: number; salesAmount: number }[];  // 최근 6개월, "2026-12"
 }

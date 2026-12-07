@@ -1,137 +1,136 @@
 import { useState } from 'react'
-import { Button, Card, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Table, Tag } from 'antd'
+import { Button, Descriptions, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Switch, Tag } from 'antd'
 import type { TableColumnsType } from 'antd'
-import { PlusOutlined } from '@ant-design/icons'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { api } from '../api/client'
-import type { Item, ItemRequest, Partner, PartnerRequest, PartnerType } from '../api/types'
-import { currency, Heading, LoadError, options, partnerLabels, Search, usePage } from './shared'
+import { PlusOutlined, WarningOutlined } from '@ant-design/icons'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
+import { api, get, showFieldErrors } from '../api/client'
+import type { Item, Partner, User, Warehouse } from '../api/types'
+import { useAuth } from '../auth/AuthContext'
+import { ActiveFilter, DetailState, Filters, Heading, Keyword, ListTable, money, num, number, options, partners, required, requiredText, roles, useList } from '../components/common'
 
-function MasterTable<T extends { id: number }, Values extends object>({
-  title, name, resource, admin, placeholder, columns, filters, filterControl, fields, toValues,
-}: {
-  title: string
-  name: string
-  resource: 'items' | 'partners'
-  admin: boolean
-  placeholder: string
-  columns: TableColumnsType<T>
-  filters?: object
-  filterControl?: (resetPage: () => void) => React.ReactNode
-  fields: React.ReactNode
-  toValues: (row: T) => Values
-}) {
-  const [keyword, setKeyword] = useState('')
-  const [editing, setEditing] = useState<T | null>()
-  const [form] = Form.useForm<Values>()
+type Master = Item | Partner | Warehouse | User
+type MasterRow = Record<string, unknown> & { id: number; active: boolean }
+type MasterPath = '/items' | '/partners' | '/warehouses' | '/users'
+
+const activeTag = (active: boolean) => <Tag color={active ? 'green' : 'default'}>{active ? '사용' : '비활성'}</Tag>
+const configs: Record<MasterPath, { title: string; name: string; columns: TableColumnsType<MasterRow>; keys: string[] }> = {
+  '/items': { title: '품목', name: '품목', keys: ['keyword', 'active'], columns: [
+    { title: '코드', dataIndex: 'code' }, { title: '품목명', dataIndex: 'name' }, { title: '단위', dataIndex: 'unit' },
+    { title: '매입가', dataIndex: 'purchasePrice', align: 'right', render: money },
+    { title: '판매가', dataIndex: 'salesPrice', align: 'right', render: money },
+    { title: '안전재고', dataIndex: 'safetyStock', align: 'right', render: number },
+    { title: '현재고', dataIndex: 'totalStock', align: 'right', render: (value: number, row) => value < Number(row.safetyStock) ? <span className="negative"><WarningOutlined /> {number(value)}</span> : number(value) },
+  ] },
+  '/partners': { title: '거래처', name: '거래처', keys: ['keyword', 'type', 'active'], columns: [
+    { title: '거래처명', dataIndex: 'name' }, { title: '유형', dataIndex: 'type', render: (value: keyof typeof partners) => partners[value] },
+    { title: '사업자등록번호', dataIndex: 'businessNo' }, { title: '담당자', dataIndex: 'contactName' },
+    { title: '전화번호', dataIndex: 'phone' }, { title: '이메일', dataIndex: 'email' },
+  ] },
+  '/warehouses': { title: '창고', name: '창고', keys: ['active'], columns: [
+    { title: '코드', dataIndex: 'code' }, { title: '창고명', dataIndex: 'name' }, { title: '주소', dataIndex: 'address' },
+  ] },
+  '/users': { title: '사용자', name: '사용자', keys: ['keyword', 'role', 'active'], columns: [
+    { title: '아이디', dataIndex: 'username' }, { title: '이름', dataIndex: 'name' },
+    { title: '역할', dataIndex: 'role', render: (value: keyof typeof roles) => <Tag color="blue">{roles[value]}</Tag> },
+  ] },
+}
+
+function MasterForm({ path, row, close }: { path: MasterPath; row: MasterRow | null; close: () => void }) {
+  const [form] = Form.useForm<Record<string, unknown>>()
+  const active = Form.useWatch('active', form)
   const client = useQueryClient()
-  const { query, resetPage, pagination } = usePage<T>(resource, { keyword, ...filters })
-  const refresh = () => {
-    void client.invalidateQueries({ queryKey: [resource] })
-    void client.invalidateQueries({ queryKey: ['dashboard'] })
-  }
+  const { user } = useAuth()
+  const self = path === '/users' && row?.id === user?.id
   const save = useMutation({
-    mutationFn: ({ row, values }: { row: T | null; values: Values }) => row
-      ? api.put(`/${resource}/${row.id}`, values)
-      : api.post(`/${resource}`, values),
+    mutationFn: (body: Record<string, unknown>) => row ? api.put(`${path}/${row.id}`, body) : api.post(path, body),
+    onError: (error) => showFieldErrors(form, error),
     onSuccess: () => {
-      setEditing(undefined)
-      refresh()
+      void client.invalidateQueries({ queryKey: [path] })
+      void client.invalidateQueries({ queryKey: ['/dashboard/summary'] })
+      void client.invalidateQueries({ queryKey: ['/stocks'] })
+      void client.invalidateQueries({ queryKey: ['/audit-logs'] })
+      close()
     },
   })
-  const remove = useMutation({
-    mutationFn: (id: number) => api.delete(`/${resource}/${id}`),
-    onSuccess: refresh,
-  })
+  const submit = () => form.submit()
+  return <Modal open title={`${configs[path].name} ${row ? '수정' : '등록'}`} onCancel={close} closable={!save.isPending}
+    maskClosable={!save.isPending} keyboard={!save.isPending} footer={<Space>
+      <Button onClick={close} disabled={save.isPending}>닫기</Button>
+      {row?.active && active === false
+        ? <Popconfirm title="비활성화하시겠습니까?" okText="비활성화" cancelText="취소" onConfirm={submit}><Button danger type="primary" loading={save.isPending}>저장</Button></Popconfirm>
+        : <Button type="primary" loading={save.isPending} onClick={submit}>저장</Button>}
+    </Space>}>
+    <Form form={form} layout="vertical" initialValues={row ?? { active: true }} onFinish={(values) => {
+      if (save.isPending) return
+      const body = { ...values }
+      if (row) delete body.code
+      if (path === '/users') {
+        if (row) delete body.username
+        else delete body.active
+        if (!body.password) delete body.password
+      }
+      save.mutate(body)
+    }}>
+      {(path === '/items' || path === '/warehouses') && <Form.Item label="코드" name="code" rules={requiredText}><Input readOnly={Boolean(row)} /></Form.Item>}
+      {path === '/users' && <Form.Item label="아이디" name="username" rules={requiredText}><Input readOnly={Boolean(row)} autoComplete="off" /></Form.Item>}
+      <Form.Item label={path === '/users' ? '이름' : `${configs[path].name}명`} name="name" rules={requiredText}><Input /></Form.Item>
+      {path === '/items' && <>
+        <Form.Item label="단위" name="unit" rules={requiredText}><Input /></Form.Item>
+        <Form.Item label="표준 매입가 (원)" name="purchasePrice" rules={required}><InputNumber {...num} /></Form.Item>
+        <Form.Item label="표준 판매가 (원)" name="salesPrice" rules={required}><InputNumber {...num} /></Form.Item>
+        <Form.Item label="안전재고" name="safetyStock" rules={required}><InputNumber {...num} /></Form.Item>
+      </>}
+      {path === '/partners' && <>
+        <Form.Item label="유형" name="type" rules={required}><Select options={options(partners)} /></Form.Item>
+        <Form.Item label="사업자등록번호" name="businessNo" rules={requiredText}><Input /></Form.Item>
+        <Form.Item label="담당자" name="contactName"><Input /></Form.Item>
+        <Form.Item label="전화번호" name="phone"><Input /></Form.Item>
+        <Form.Item label="이메일" name="email" rules={[{ type: 'email' }]}><Input /></Form.Item>
+      </>}
+      {path === '/warehouses' && <Form.Item label="주소" name="address"><Input /></Form.Item>}
+      {path === '/users' && <>
+        <Form.Item label="역할" name="role" rules={required}><Select disabled={self} options={options(roles)} /></Form.Item>
+        <Form.Item label={row ? '새 비밀번호 (변경 시 입력)' : '비밀번호'} name="password" rules={row ? [] : requiredText}><Input.Password autoComplete="new-password" /></Form.Item>
+      </>}
+      {(path !== '/users' || row) && <Form.Item label="사용 여부" name="active" valuePropName="checked"><Switch disabled={self} /></Form.Item>}
+    </Form>
+  </Modal>
+}
 
-  const tableColumns = admin ? [...columns, {
-    title: '작업', key: 'actions', width: 132,
-    render: (_: unknown, row: T) => <Space size={2}>
-      <Button type="link" onClick={() => setEditing(row)}>수정</Button>
-      <Popconfirm title={`${name}을(를) 삭제하시겠습니까?`} okText="삭제" cancelText="취소" onConfirm={() => remove.mutateAsync(row.id).catch(() => undefined)}>
-        <Button type="link" danger disabled={remove.isPending}>삭제</Button>
-      </Popconfirm>
-    </Space>,
-  }] : columns
+function MasterDetail({ path, id, close }: { path: MasterPath; id: string; close: () => void }) {
+  const query = useQuery({ queryKey: [path, 'detail', Number(id)], queryFn: ({ signal }) => get<Master>(`${path}/${id}`, undefined, signal) })
+  const row = query.data as MasterRow | undefined
+  return <Drawer open title={`${configs[path].name} 상세`} onClose={close} width={490}>
+    {row ? <Descriptions column={1} items={[...configs[path].columns, { title: '사용 여부', dataIndex: 'active', render: activeTag }].flatMap((column) => {
+      if (!('dataIndex' in column) || typeof column.dataIndex !== 'string') return []
+      const value = row[column.dataIndex]
+      return { key: column.dataIndex, label: String(column.title), children: value == null ? '—' : column.render ? column.render(value, row, 0) as React.ReactNode : String(value) }
+    })} /> : <DetailState pending={query.isPending} retry={() => void query.refetch()} />}
+  </Drawer>
+}
 
+export function MasterPage({ path }: { path: MasterPath }) {
+  const config = configs[path]
+  const admin = useAuth().user?.role === 'ADMIN'
+  const list = useList<MasterRow>(path, { array: path === '/warehouses', filterKeys: config.keys })
+  const [editing, setEditing] = useState<MasterRow | null>()
+  const [search, setSearch] = useSearchParams()
+  const record = search.get('record')
   return <>
-    <Heading title={title} action={admin && <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing(null)}>{name} 등록</Button>} />
-    <Card>
-      <Space wrap className="filters">
-        <Search placeholder={placeholder} onSearch={(next) => { setKeyword(next); resetPage() }} />
-        {filterControl?.(resetPage)}
-      </Space>
-      {query.isError ? <LoadError retry={() => void query.refetch()} /> :
-        <Table rowKey="id" columns={tableColumns} dataSource={query.data?.content} loading={query.isFetching} pagination={pagination} scroll={{ x: 'max-content' }} />}
-    </Card>
-    {admin && editing !== undefined && <Modal
-      open
-      title={`${name} ${editing ? '수정' : '등록'}`}
-      onCancel={() => setEditing(undefined)}
-      closable={!save.isPending}
-      maskClosable={!save.isPending}
-      keyboard={!save.isPending}
-      cancelButtonProps={{ disabled: save.isPending }}
-      onOk={() => form.submit()}
-      okText="저장"
-      cancelText="취소"
-      confirmLoading={save.isPending}
-    >
-      <Form<Values> form={form} layout="vertical" preserve={false} initialValues={editing ? toValues(editing) : undefined}
-        onFinish={(values) => { if (!save.isPending) save.mutate({ row: editing, values }) }}>
-        {fields}
-      </Form>
-    </Modal>}
+    <Heading title={config.title} action={admin && <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing(null)}>{config.name} 등록</Button>} />
+    <ListTable list={list} table={{ rowKey: 'id', rowClassName: (row) => row.active ? '' : 'inactive-row', columns: [
+      ...config.columns, { title: '사용', dataIndex: 'active', render: activeTag },
+      ...(admin ? [{ title: '작업', key: 'action', render: (_: unknown, row: MasterRow) => <Button type="link" onClick={() => setEditing(row)}>수정</Button> }] : []),
+    ] }}>
+      <Filters values={list.filters} submit={list.searchFilters}>
+        {path !== '/warehouses' && <Keyword />}
+        {path === '/partners' && <Form.Item name="type"><Select className="filter-select" placeholder="거래처 유형" allowClear options={options(partners)} /></Form.Item>}
+        {path === '/users' && <Form.Item name="role"><Select className="filter-select" placeholder="역할" allowClear options={options(roles)} /></Form.Item>}
+        <ActiveFilter />
+      </Filters>
+    </ListTable>
+    {editing !== undefined && <MasterForm path={path} row={editing} close={() => setEditing(undefined)} />}
+    {record && <MasterDetail path={path} id={record} close={() => { const next = new URLSearchParams(search); next.delete('record'); setSearch(next) }} />}
   </>
-}
-
-const required = [{ required: true, whitespace: true }]
-const itemColumns: TableColumnsType<Item> = [
-  { title: '코드', dataIndex: 'code' },
-  { title: '품목명', dataIndex: 'name' },
-  { title: '단위', dataIndex: 'unit' },
-  { title: '단가', dataIndex: 'unitPrice', align: 'right', render: currency },
-  { title: '안전재고', dataIndex: 'safetyStock', align: 'right' },
-  { title: '현재고', dataIndex: 'currentStock', align: 'right', render: (stock: number, row) => stock < row.safetyStock ? <Tag color="orange">{stock}</Tag> : stock },
-]
-
-export function Items({ admin }: { admin: boolean }) {
-  return <MasterTable<Item, ItemRequest> title="품목 관리" name="품목" resource="items" admin={admin}
-    placeholder="품목 코드 또는 이름 검색" columns={itemColumns}
-    toValues={({ code, name, unit, unitPrice, safetyStock }) => ({ code, name, unit, unitPrice, safetyStock })}
-    fields={<>
-      <Form.Item label="코드" name="code" rules={required}><Input /></Form.Item>
-      <Form.Item label="품목명" name="name" rules={required}><Input /></Form.Item>
-      <Form.Item label="단위" name="unit" rules={required}><Input /></Form.Item>
-      <Form.Item label="단가 (원)" name="unitPrice" rules={[{ required: true }]}><InputNumber min={0} precision={0} /></Form.Item>
-      <Form.Item label="안전재고" name="safetyStock" rules={[{ required: true }]}><InputNumber min={0} precision={0} /></Form.Item>
-    </>}
-  />
-}
-
-const partnerColumns: TableColumnsType<Partner> = [
-  { title: '거래처명', dataIndex: 'name' },
-  { title: '유형', dataIndex: 'type', render: (type: PartnerType) => <Tag color={type === 'CUSTOMER' ? 'blue' : 'cyan'}>{partnerLabels[type]}</Tag> },
-  { title: '사업자등록번호', dataIndex: 'businessNo' },
-  { title: '담당자', dataIndex: 'contact' },
-  { title: '전화번호', dataIndex: 'phone' },
-  { title: '이메일', dataIndex: 'email' },
-]
-
-export function Partners({ admin }: { admin: boolean }) {
-  const [type, setType] = useState<PartnerType>()
-  return <MasterTable<Partner, PartnerRequest> title="거래처 관리" name="거래처" resource="partners" admin={admin}
-    placeholder="거래처 검색" columns={partnerColumns} filters={{ type }}
-    filterControl={(reset) => <Select<PartnerType> className="filter-select" placeholder="거래처 유형" allowClear options={options(partnerLabels)} value={type}
-      onChange={(value) => { setType(value); reset() }} />}
-    toValues={({ name, type, businessNo, contact, phone, email }) => ({ name, type, businessNo, contact, phone, email })}
-    fields={<>
-      <Form.Item label="거래처명" name="name" rules={required}><Input /></Form.Item>
-      <Form.Item label="유형" name="type" rules={[{ required: true }]}><Select options={options(partnerLabels)} /></Form.Item>
-      <Form.Item label="사업자등록번호" name="businessNo" initialValue=""><Input /></Form.Item>
-      <Form.Item label="담당자" name="contact" initialValue=""><Input /></Form.Item>
-      <Form.Item label="전화번호" name="phone" initialValue=""><Input /></Form.Item>
-      <Form.Item label="이메일" name="email" initialValue="" rules={[{ type: 'email' }]}><Input /></Form.Item>
-    </>}
-  />
 }

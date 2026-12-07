@@ -1,17 +1,31 @@
-server:
-  port: 8080
 spring:
-  datasource:
-    url: jdbc:h2:mem:erp;DB_CLOSE_DELAY=-1
-    username: sa
-    password:
+  profiles:
+    default: local
   jpa:
-    hibernate:
-      ddl-auto: create-drop
     open-in-view: false
+    hibernate:
+      ddl-auto: validate
     properties:
       hibernate.default_batch_fetch_size: 100
+      hibernate.timezone.default_storage: NORMALIZE
+      # ADR-03 명시값. PostgreSQL에선 Hibernate가 무시하므로 실제 대기 제한은 아래 lock_timeout이 담당
+      jakarta.persistence.lock.timeout: 3000
+  datasource:
+    hikari:
+      connection-init-sql: SET lock_timeout = '3s'
+  flyway:
+    enabled: true
+  jackson:
+    time-zone: Asia/Seoul
+    default-property-inclusion: non_null
+  data:
+    web:
+      pageable:
+        max-page-size: 100
 jwt:
-  # ponytail: dev-only secret; override with JWT_SECRET env var outside local
+  # ADR-08: 운영은 JWT_SECRET 환경변수로 주입 (32바이트 이상)
   secret: ${JWT_SECRET:erp-portfolio-local-dev-secret-key-change-me-0123456789}
-  ttl-minutes: 480
+  ttl-hours: 8
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html

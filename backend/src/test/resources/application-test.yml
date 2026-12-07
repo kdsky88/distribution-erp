@@ -1,0 +1,4 @@
+# test 프로파일: DB는 Testcontainers(@ServiceConnection)가 주입. 시드 러너는 local/docker 전용이라 돌지 않는다.
+logging:
+  level:
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: error
