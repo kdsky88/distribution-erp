@@ -1,0 +1,18 @@
+# backend
+backend/build/
+backend/.gradle/
+backend/data/
+*.mv.db
+*.trace.db
+
+# frontend
+frontend/node_modules/
+frontend/dist/
+
+# misc
+.DS_Store
+.idea/
+.vscode/
+*.log
+.env*
+graft/

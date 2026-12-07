@@ -1,0 +1,17 @@
+server:
+  port: 8080
+spring:
+  datasource:
+    url: jdbc:h2:mem:erp;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+    properties:
+      hibernate.default_batch_fetch_size: 100
+jwt:
+  # ponytail: dev-only secret; override with JWT_SECRET env var outside local
+  secret: ${JWT_SECRET:erp-portfolio-local-dev-secret-key-change-me-0123456789}
+  ttl-minutes: 480
