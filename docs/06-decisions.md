@@ -153,7 +153,7 @@ com.portfolio.erp
 
 - Spring 프로파일: `local`(로컬 실행 + compose의 postgres만), `docker`(compose 전체), `test`(Testcontainers).
 - 개발 중: `docker compose up postgres` + `./gradlew bootRun` + `npm run dev`. 데모: `docker compose up --build`.
-- CI(GitHub Actions: 백엔드 test, 프론트 build·lint)는 GitHub에 올릴 때 추가.
+- CI: GitHub Actions(`.github/workflows/ci.yml`) — push·PR마다 백엔드 `./gradlew test`(Testcontainers), 프론트 `npm run lint`·`npm run build`.
 
 ## ADR-16 시드 데이터
 - **결정:** `local`, `docker` 프로파일의 `ApplicationRunner`가 **서비스 메서드를 호출해** 생성 (발주 생성→확정→입고…). DB가 비어 있을 때만 실행.

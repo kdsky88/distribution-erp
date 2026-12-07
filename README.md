@@ -1,5 +1,7 @@
 # 유통 ERP
 
+[![CI](https://github.com/kdsky88/distribution-erp/actions/workflows/ci.yml/badge.svg)](https://github.com/kdsky88/distribution-erp/actions/workflows/ci.yml)
+
 중소 도매 유통사를 위한 ERP. **발주 → 입고 → 창고별 재고 → 수주 → 출고**를 하나의 시스템으로 관리하고,
 동시에 여러 요청이 몰려도 재고 숫자를 믿을 수 있게 만드는 데 집중했다.
 
