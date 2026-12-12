@@ -42,4 +42,5 @@ tasks.named('test') {
     jvmArgs '-Duser.timezone=Asia/Seoul'
     testLogging { events 'failed'; exceptionFormat 'full' }
 }
-tasks.named('bootRun') { jvmArgs '-Duser.timezone=Asia/Seoul' }
+// 프로파일 미지정 bootRun은 local (jar 실행에는 기본 프로파일이 없어 JWT_SECRET 미설정 시 기동 실패)
+tasks.named('bootRun') { jvmArgs '-Duser.timezone=Asia/Seoul', '-Dspring.profiles.default=local' }

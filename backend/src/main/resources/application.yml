@@ -1,6 +1,4 @@
 spring:
-  profiles:
-    default: local
   jpa:
     open-in-view: false
     hibernate:
@@ -23,8 +21,8 @@ spring:
       pageable:
         max-page-size: 100
 jwt:
-  # ADR-08: 운영은 JWT_SECRET 환경변수로 주입 (32바이트 이상)
-  secret: ${JWT_SECRET:erp-portfolio-local-dev-secret-key-change-me-0123456789}
+  # ADR-08: JWT_SECRET 환경변수로 주입 (32바이트 이상). 기본값 없음 → 미설정 시 기동 실패. 개발용 키는 local/test 프로파일에만
+  secret: ${JWT_SECRET}
   ttl-hours: 8
 springdoc:
   swagger-ui:

@@ -2,3 +2,5 @@
 logging:
   level:
     org.hibernate.engine.jdbc.spi.SqlExceptionHelper: error
+jwt:
+  secret: erp-portfolio-test-secret-key-0123456789-abcdefghij

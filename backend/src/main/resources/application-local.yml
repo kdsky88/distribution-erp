@@ -3,3 +3,6 @@ spring:
     url: jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/erp
     username: erp
     password: erp
+jwt:
+  # 개발 전용 키 (공개 저장소에 있으므로 배포에 쓰면 안 됨)
+  secret: ${JWT_SECRET:erp-portfolio-local-dev-secret-key-change-me-0123456789}

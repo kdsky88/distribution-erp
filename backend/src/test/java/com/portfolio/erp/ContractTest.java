@@ -123,6 +123,16 @@ class ContractTest extends IntegrationTest {
     }
 
     @Test
+    void stockSearchTreatsLikeWildcardsLiterally() throws Exception {
+        jdbc.update("INSERT INTO items (code, name, unit, purchase_price, sales_price, safety_stock, active) VALUES "
+                + "('P%1', '퍼센트', 'EA', 1, 1, 0, true), ('U_1', '언더바', 'EA', 1, 1, 0, true), ('UX1', '일반', 'EA', 1, 1, 0, true)");
+        get("sales", "/api/stocks?keyword=%").andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].itemCode").value("P%1"));
+        get("sales", "/api/stocks?keyword=u_").andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].itemCode").value("U_1"));
+    }
+
+    @Test
     void stocksAndDashboard() throws Exception {
         stockIn(ITEM_X, MAIN, 4);   // 안전재고 10 → 미달
         stockIn(ITEM_Y, BUSAN, 50); // 안전재고 5

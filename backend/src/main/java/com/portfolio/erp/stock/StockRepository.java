@@ -19,7 +19,9 @@ public interface StockRepository extends JpaRepository<Stock, Long> {
     void ensureRow(Long itemId, Long warehouseId);
 
     /**
-     * ADR-03: 한 쿼리에서 (품목ID, 창고ID) 오름차순으로 잠가 교착을 피한다 (ORDER BY … FOR UPDATE).
+     * ADR-03: 한 쿼리에서 (품목ID, 창고ID) 오름차순으로 잠가 교착을 피한다 (ORDER BY … FOR NO KEY UPDATE).
+     * Hibernate 6.6(PostgreSQL)은 PESSIMISTIC_WRITE를 FOR NO KEY UPDATE로 렌더링하므로, 다른 트랜잭션이 stock_ledger 등을
+     * INSERT하며 거는 FK 검사(FOR KEY SHARE)와는 서로 막지 않는다 (ItemRepository.lockAll 참고).
      * ponytail: itemIds × warehouseIds 곱집합을 잠근다. 업무상 필요한 행과 같거나 약간 넓다.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -45,7 +47,7 @@ public interface StockRepository extends JpaRepository<Stock, Long> {
 
     String STOCK_ROWS_WHERE = """
             FROM items i LEFT JOIN stocks s ON s.item_id = i.id
-            WHERE (lower(i.code) LIKE :pattern OR lower(i.name) LIKE :pattern)
+            WHERE (lower(i.code) LIKE :pattern ESCAPE '\\' OR lower(i.name) LIKE :pattern ESCAPE '\\')
               AND (CAST(:warehouseId AS BIGINT) IS NULL
                    OR EXISTS (SELECT 1 FROM stocks s2 WHERE s2.item_id = i.id AND s2.warehouse_id = CAST(:warehouseId AS BIGINT)))
             GROUP BY i.id, i.safety_stock, i.active

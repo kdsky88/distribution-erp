@@ -21,6 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class AuthService {
+    private static final String DUMMY_HASH = "$2y$10$1xGRskcDQBcwDBJWGKJcvuFLdgDHZY8uKbHv5CZVjETnTyRWz1UEe";
+
     private final UserRepository users;
     private final UserService userService;
     private final PasswordEncoder passwordEncoder;
@@ -30,10 +32,9 @@ public class AuthService {
     /** 실패·비활성 사용자는 같은 401 (어느 쪽인지 노출하지 않음). 실패 로그는 REQUIRES_NEW로 남는다. */
     @Transactional
     public LoginResponse login(LoginRequest req) {
-        User user = users.findByUsername(req.username())
-                .filter(User::isActive)
-                .filter(u -> passwordEncoder.matches(req.password(), u.getPasswordHash()))
-                .orElse(null);
+        User user = users.findByUsername(req.username()).filter(User::isActive).orElse(null);
+        // 없는/비활성 사용자도 더미 해시로 BCrypt 비교 1회를 해 응답 시간으로 아이디 존재 여부가 드러나지 않게 한다
+        if (!passwordEncoder.matches(req.password(), user != null ? user.getPasswordHash() : DUMMY_HASH)) user = null;
         if (user == null) {
             auditService.recordLoginFailure(req.username());
             throw new BusinessException(ErrorCode.UNAUTHORIZED, "아이디 또는 비밀번호가 올바르지 않습니다.");

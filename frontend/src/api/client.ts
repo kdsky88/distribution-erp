@@ -4,7 +4,16 @@ import type { QueryClient } from '@tanstack/react-query'
 
 export type ApiError = {
   status: number
-  code: 'VALIDATION_ERROR' | 'INSUFFICIENT_STOCK' | 'UNAUTHORIZED' | 'FORBIDDEN' | 'NOT_FOUND' | 'DUPLICATE' | 'INVALID_STATUS' | 'CONCURRENT_MODIFICATION' | 'INTERNAL_ERROR'
+  code:
+    | 'VALIDATION_ERROR'
+    | 'INSUFFICIENT_STOCK'
+    | 'UNAUTHORIZED'
+    | 'FORBIDDEN'
+    | 'NOT_FOUND'
+    | 'DUPLICATE'
+    | 'INVALID_STATUS'
+    | 'CONCURRENT_MODIFICATION'
+    | 'INTERNAL_ERROR'
   message: string
   fieldErrors?: { field: string; message: string }[]
 }
@@ -20,7 +29,11 @@ api.interceptors.request.use((config) => {
 })
 
 api.interceptors.response.use(undefined, (error: unknown) => {
-  if (axios.isAxiosError(error) && error.response?.status === 401 && error.config?.url !== '/auth/login') {
+  if (
+    axios.isAxiosError(error) &&
+    error.response?.status === 401 &&
+    error.config?.url !== '/auth/login'
+  ) {
     const token = localStorage.getItem(tokenKey)
     if (token && error.config?.headers.get('Authorization') === `Bearer ${token}`) {
       localStorage.removeItem(tokenKey)
@@ -47,12 +60,20 @@ export function notifyError(error: unknown, client: QueryClient) {
   apiErrors.dispatchEvent(new CustomEvent('error', { detail: { message, status } }))
 }
 
-export function showFieldErrors(form: FormInstance, error: unknown, mapField?: (field: string) => string) {
+export function showFieldErrors(
+  form: FormInstance,
+  error: unknown,
+  mapField?: (field: string) => string,
+) {
   const fields = errorBody(error)?.fieldErrors ?? []
-  form.setFields(fields.map(({ field, message }) => ({
-    name: (mapField?.(field) ?? field).match(/[^.[\]]+/g)?.map((part) => /^\d+$/.test(part) ? Number(part) : part) ?? [field],
-    errors: [message],
-  })))
+  form.setFields(
+    fields.map(({ field, message }) => ({
+      name: (mapField?.(field) ?? field)
+        .match(/[^.[\]]+/g)
+        ?.map((part) => (/^\d+$/.test(part) ? Number(part) : part)) ?? [field],
+      errors: [message],
+    })),
+  )
 }
 
 export async function get<T>(path: string, params?: object, signal?: AbortSignal) {

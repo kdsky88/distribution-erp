@@ -29,10 +29,16 @@ public final class Specs {
     /** 여러 경로 중 하나라도 keyword를 대소문자 무시 부분일치. */
     public static <T> Specification<T> keyword(String keyword, String... paths) {
         if (keyword == null || keyword.isBlank()) return null;
-        String pattern = "%" + keyword.trim().toLowerCase().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+        String pattern = likePattern(keyword);
         return (root, q, cb) -> cb.or(Arrays.stream(paths)
                 .map(p -> cb.like(cb.lower(path(root, p)), pattern, '\\'))
                 .toArray(Predicate[]::new));
+    }
+
+    /** 소문자 부분일치 LIKE 패턴. %, _, 역슬래시는 문자 그대로 매칭되도록 이스케이프 (LIKE ... ESCAPE 역슬래시와 함께 쓴다). */
+    public static String likePattern(String keyword) {
+        String k = keyword == null ? "" : keyword.trim().toLowerCase();
+        return "%" + k.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
     }
 
     /** 업무일자(DATE) 컬럼, 양 끝 포함. */

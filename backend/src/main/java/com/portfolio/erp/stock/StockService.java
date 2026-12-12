@@ -122,7 +122,7 @@ public class StockService {
     /** 품목별 재고 + 창고별 분포. warehouseId: 그 창고에 행이 있는 품목만. lowStockOnly: 활성 품목 중 합계 < 안전재고. */
     @Transactional(readOnly = true)
     public PageResponse<StockRow> search(String keyword, Long warehouseId, boolean lowStockOnly, Pageable pageable) {
-        String pattern = "%" + (keyword == null ? "" : keyword.trim().toLowerCase()) + "%";
+        String pattern = Specs.likePattern(keyword);
         List<Long> ids = stocks.findStockItemIds(pattern, warehouseId, lowStockOnly, pageable.getPageSize(), pageable.getOffset());
         long total = stocks.countStockItems(pattern, warehouseId, lowStockOnly);
         return PageResponse.of(new PageImpl<>(rows(ids), pageable, total));

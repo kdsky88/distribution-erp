@@ -21,10 +21,25 @@ const client: QueryClient = new QueryClient({
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ConfigProvider locale={koKR} theme={{ token: { colorPrimary: '#214fc6', borderRadius: 9, fontFamily: 'Inter, Pretendard, system-ui, sans-serif' }, components: { Layout: { siderBg: '#142344' }, Menu: { darkItemBg: '#142344', darkItemSelectedBg: '#2854bf' } } }}>
+    <ConfigProvider
+      locale={koKR}
+      theme={{
+        token: {
+          colorPrimary: '#214fc6',
+          borderRadius: 9,
+          fontFamily: 'Inter, Pretendard, system-ui, sans-serif',
+        },
+        components: {
+          Layout: { siderBg: '#142344' },
+          Menu: { darkItemBg: '#142344', darkItemSelectedBg: '#2854bf' },
+        },
+      }}
+    >
       <AntApp>
         <QueryClientProvider client={client}>
-          <BrowserRouter><App /></BrowserRouter>
+          <BrowserRouter>
+            <App />
+          </BrowserRouter>
         </QueryClientProvider>
       </AntApp>
     </ConfigProvider>

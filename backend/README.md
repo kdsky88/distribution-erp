@@ -15,7 +15,7 @@ docker compose up --build                # 루트에서
 ./gradlew test
 ```
 - API: http://localhost:8080/api · Swagger UI: http://localhost:8080/swagger-ui.html
-- JWT 비밀키는 `JWT_SECRET` 환경변수 (미지정 시 개발용 기본값)
+- JWT 비밀키는 `JWT_SECRET` 환경변수(32바이트 이상). **실제 배포 시 필수** — 공통 설정엔 기본값이 없어 미설정 시 기동 실패한다. 개발용 키는 `local` 프로파일(`bootRun`은 프로파일 미지정 시 local)과 테스트에만, compose 데모 키는 `docker-compose.yml`에만 있다(공개 저장소의 키이므로 배포에 쓰지 말 것)
 
 ## 시드 계정
 | username | password | role |

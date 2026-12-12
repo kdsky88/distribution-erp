@@ -31,12 +31,26 @@ export function StockOperationModal({ transfer, close }: { transfer: boolean; cl
   const stock = useWarehouseStock(warehouseId)
   const client = useQueryClient()
   const save = useMutation({
-    mutationFn: (values: StockForm) => api.post(path, transfer ? {
-      fromWarehouseId: values.fromWarehouseId, toWarehouseId: values.toWarehouseId, transferDate: values.transferDate?.format('YYYY-MM-DD'), memo: values.memo,
-      lines: values.lines.map(({ itemId, quantity }) => ({ itemId, quantity })),
-    } : {
-      warehouseId: values.warehouseId, reason: values.reason, lines: values.lines.map(({ itemId, countedQuantity }) => ({ itemId, countedQuantity })),
-    }),
+    mutationFn: (values: StockForm) =>
+      api.post(
+        path,
+        transfer
+          ? {
+              fromWarehouseId: values.fromWarehouseId,
+              toWarehouseId: values.toWarehouseId,
+              transferDate: values.transferDate?.format('YYYY-MM-DD'),
+              memo: values.memo,
+              lines: values.lines.map(({ itemId, quantity }) => ({ itemId, quantity })),
+            }
+          : {
+              warehouseId: values.warehouseId,
+              reason: values.reason,
+              lines: values.lines.map(({ itemId, countedQuantity }) => ({
+                itemId,
+                countedQuantity,
+              })),
+            },
+      ),
     onError: (error) => {
       showFieldErrors(form, error)
       if (errorBody(error)?.code === 'INSUFFICIENT_STOCK') void stock.refetch()
@@ -46,52 +60,156 @@ export function StockOperationModal({ transfer, close }: { transfer: boolean; cl
       close()
     },
   })
-  return <Modal open width={840} title={`${name} 등록`} onCancel={close} closable={!save.isPending}
-    maskClosable={!save.isPending} keyboard={!save.isPending} cancelButtonProps={{ disabled: save.isPending }}
-    okText="저장" cancelText="취소" confirmLoading={save.isPending}
-    okButtonProps={{ disabled: !stock.data || stock.isFetching || stock.isError }} onOk={() => form.submit()}>
-    <Form form={form} layout="vertical" initialValues={{ transferDate: today(), lines: [{}] }}
-      onFinish={(values) => { if (!save.isPending) save.mutate(values) }}>
-      {transfer ? <>
-        <div className="form-meta">
-          <Form.Item label="출발창고" name="fromWarehouseId" rules={required}><WarehouseSelect exclude={toWarehouse ? [toWarehouse] : []} /></Form.Item>
-          <Form.Item label="도착창고" name="toWarehouseId" rules={required}><WarehouseSelect exclude={fromWarehouse ? [fromWarehouse] : []} /></Form.Item>
-          <Form.Item label="이동일" name="transferDate" rules={required}><DatePicker format="YYYY-MM-DD" /></Form.Item>
-        </div>
-        <Form.Item label="메모" name="memo"><Input /></Form.Item>
-      </> : <>
-        <Form.Item label="창고" name="warehouseId" rules={required}><WarehouseSelect /></Form.Item>
-        <Form.Item label="사유" name="reason" rules={requiredText}><Input.TextArea rows={2} /></Form.Item>
-      </>}
-      {stock.isError && <DetailState pending={false} retry={() => void stock.refetch()} />}
-      <Form.List name="lines" rules={[{ validator: (_, values: StockLine[]) => values.length
-        ? Promise.resolve() : Promise.reject(new Error('품목을 1개 이상 추가하세요.')) }]}>
-        {(fields, { add, remove }, { errors }) => <>
-          {fields.map(({ key, name: index }) => {
-            const item = lines[index]?.itemId
-            const current = item !== undefined && stock.data ? stock.data.get(item) ?? 0 : undefined
-            const counted = lines[index]?.countedQuantity
-            return <div className="stock-line" key={key}>
-              <Form.Item label="품목" name={[index, 'itemId']} rules={required}>
-                <ItemSelect disabled={!warehouseId} exclude={lines.flatMap((line: StockLine, position: number) => position !== index && line?.itemId ? [line.itemId] : [])} />
+  return (
+    <Modal
+      open
+      width={840}
+      title={`${name} 등록`}
+      onCancel={close}
+      closable={!save.isPending}
+      maskClosable={!save.isPending}
+      keyboard={!save.isPending}
+      cancelButtonProps={{ disabled: save.isPending }}
+      okText="저장"
+      cancelText="취소"
+      confirmLoading={save.isPending}
+      okButtonProps={{ disabled: !stock.data || stock.isFetching || stock.isError }}
+      onOk={() => form.submit()}
+    >
+      <Form
+        form={form}
+        layout="vertical"
+        initialValues={{ transferDate: today(), lines: [{}] }}
+        onFinish={(values) => {
+          if (!save.isPending) save.mutate(values)
+        }}
+      >
+        {transfer ? (
+          <>
+            <div className="form-meta">
+              <Form.Item label="출발창고" name="fromWarehouseId" rules={required}>
+                <WarehouseSelect exclude={toWarehouse ? [toWarehouse] : []} />
               </Form.Item>
-              <div className="line-amount numeric"><span>{transfer ? '출발창고 재고' : '현재 재고'}</span><strong>{current === undefined ? '—' : number(current)}</strong></div>
-              <Form.Item label={transfer ? '이동 수량' : '실사 수량'} name={[index, transfer ? 'quantity' : 'countedQuantity']}
-                dependencies={[['lines', index, 'itemId'], transfer ? 'fromWarehouseId' : 'warehouseId']}
-                rules={[...required, { validator: (_, value: number | undefined) => {
-                  if (current === undefined || value == null || (transfer ? value > 0 && value <= current : value !== current)) return Promise.resolve()
-                  return Promise.reject(new Error(transfer ? '출발창고 재고 이내의 양수를 입력하세요.' : '현재 재고와 다른 수량을 입력하세요.'))
-                } }]}>
-                <InputNumber {...num} min={transfer ? 1 : 0} max={transfer && current ? current : undefined} disabled={current === undefined} />
+              <Form.Item label="도착창고" name="toWarehouseId" rules={required}>
+                <WarehouseSelect exclude={fromWarehouse ? [fromWarehouse] : []} />
               </Form.Item>
-              {!transfer && <div className="line-amount numeric"><span>차이</span><strong>{current === undefined || counted == null ? '—' : <Signed value={counted - current} />}</strong></div>}
-              <Button className="remove-line" type="text" danger icon={<DeleteOutlined />} aria-label={`${index + 1}번째 품목 삭제`} onClick={() => remove(index)} />
+              <Form.Item label="이동일" name="transferDate" rules={required}>
+                <DatePicker format="YYYY-MM-DD" />
+              </Form.Item>
             </div>
-          })}
-          <Form.ErrorList errors={errors} />
-          <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({})}>라인 추가</Button>
-        </>}
-      </Form.List>
-    </Form>
-  </Modal>
+            <Form.Item label="메모" name="memo">
+              <Input />
+            </Form.Item>
+          </>
+        ) : (
+          <>
+            <Form.Item label="창고" name="warehouseId" rules={required}>
+              <WarehouseSelect />
+            </Form.Item>
+            <Form.Item label="사유" name="reason" rules={requiredText}>
+              <Input.TextArea rows={2} />
+            </Form.Item>
+          </>
+        )}
+        {stock.isError && <DetailState pending={false} retry={() => void stock.refetch()} />}
+        <Form.List
+          name="lines"
+          rules={[
+            {
+              validator: (_, values: StockLine[]) =>
+                values.length
+                  ? Promise.resolve()
+                  : Promise.reject(new Error('품목을 1개 이상 추가하세요.')),
+            },
+          ]}
+        >
+          {(fields, { add, remove }, { errors }) => (
+            <>
+              {fields.map(({ key, name: index }) => {
+                const item = lines[index]?.itemId
+                const current =
+                  item !== undefined && stock.data ? (stock.data.get(item) ?? 0) : undefined
+                const counted = lines[index]?.countedQuantity
+                return (
+                  <div className="stock-line" key={key}>
+                    <Form.Item label="품목" name={[index, 'itemId']} rules={required}>
+                      <ItemSelect
+                        disabled={!warehouseId}
+                        exclude={lines.flatMap((line: StockLine, position: number) =>
+                          position !== index && line?.itemId ? [line.itemId] : [],
+                        )}
+                      />
+                    </Form.Item>
+                    <div className="line-amount numeric">
+                      <span>{transfer ? '출발창고 재고' : '현재 재고'}</span>
+                      <strong>{current === undefined ? '—' : number(current)}</strong>
+                    </div>
+                    <Form.Item
+                      label={transfer ? '이동 수량' : '실사 수량'}
+                      name={[index, transfer ? 'quantity' : 'countedQuantity']}
+                      dependencies={[
+                        ['lines', index, 'itemId'],
+                        transfer ? 'fromWarehouseId' : 'warehouseId',
+                      ]}
+                      rules={[
+                        ...required,
+                        {
+                          validator: (_, value: number | undefined) => {
+                            if (
+                              current === undefined ||
+                              value == null ||
+                              (transfer ? value > 0 && value <= current : value !== current)
+                            )
+                              return Promise.resolve()
+                            return Promise.reject(
+                              new Error(
+                                transfer
+                                  ? '출발창고 재고 이내의 양수를 입력하세요.'
+                                  : '현재 재고와 다른 수량을 입력하세요.',
+                              ),
+                            )
+                          },
+                        },
+                      ]}
+                    >
+                      <InputNumber
+                        {...num}
+                        min={transfer ? 1 : 0}
+                        max={transfer && current ? current : undefined}
+                        disabled={current === undefined}
+                      />
+                    </Form.Item>
+                    {!transfer && (
+                      <div className="line-amount numeric">
+                        <span>차이</span>
+                        <strong>
+                          {current === undefined || counted == null ? (
+                            '—'
+                          ) : (
+                            <Signed value={counted - current} />
+                          )}
+                        </strong>
+                      </div>
+                    )}
+                    <Button
+                      className="remove-line"
+                      type="text"
+                      danger
+                      icon={<DeleteOutlined />}
+                      aria-label={`${index + 1}번째 품목 삭제`}
+                      onClick={() => remove(index)}
+                    />
+                  </div>
+                )
+              })}
+              <Form.ErrorList errors={errors} />
+              <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({})}>
+                라인 추가
+              </Button>
+            </>
+          )}
+        </Form.List>
+      </Form>
+    </Modal>
+  )
 }
