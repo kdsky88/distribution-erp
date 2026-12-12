@@ -81,18 +81,21 @@ async function select(
   scope: Page | Locator,
   label: string,
   option: string,
-  index = 0,
-  search = true,
+  { index = 0, query = option }: { index?: number; query?: string | null } = {},
 ) {
   const combo = scope.getByRole('combobox', { name: label, exact: true }).nth(index)
   await combo.click()
-  if (search) await combo.fill(option)
-  // Ant Select renders its dropdown in a portal outside the modal or form.
+  await expect(combo).toHaveAttribute('aria-expanded', 'true')
+  if (query !== null) await combo.fill(query)
+
+  const listId = await combo.getAttribute('aria-controls')
+  if (!listId) throw new Error(`Missing listbox ID for Select: ${label}`)
   const page = 'page' in scope ? scope.page() : scope
-  await page
-    .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)')
-    .getByText(option, { exact: !search })
-    .click()
+  // Virtualized Ant Select renders the ARIA listbox beside the clickable options.
+  const dropdown = page.locator('.ant-select-dropdown').filter({
+    has: page.locator(`[id=${JSON.stringify(listId)}]`),
+  })
+  await dropdown.locator('.ant-select-item-option').getByText(option, { exact: true }).click()
 }
 
 export async function stock(
@@ -134,13 +137,7 @@ export async function createOrder(
   for (const [index, quantity] of quantities.entries()) {
     if (index) await button(page, '라인 추가').click()
     const item = data.items[index]
-    const combo = page.getByRole('combobox', { name: '품목 검색', exact: true }).nth(index)
-    await combo.click()
-    await combo.fill(item.code)
-    await page
-      .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)')
-      .getByText(`${item.code} · ${item.name}`, { exact: true })
-      .click()
+    await select(page, '품목 검색', `${item.code} · ${item.name}`, { index, query: item.code })
     await page
       .getByRole('spinbutton', { name: /^(?:\* )?수량$/ })
       .nth(index)
@@ -164,7 +161,7 @@ export async function processOrder(
 ) {
   await button(page, `${label} 처리`).click()
   const dialog = page.getByRole('dialog', { name: new RegExp(`^${label} 처리`) })
-  await select(dialog, '창고 선택', warehouse.name, 0, false)
+  await select(dialog, '창고 선택', warehouse.name, { query: null })
   for (const [index, quantity] of quantities.entries()) {
     if (quantity !== undefined)
       await dialog
